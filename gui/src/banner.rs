@@ -3,7 +3,7 @@
 //! complement after the artwork and fade, with the same page background.
 use gpui::{canvas, point, px, rgb, IntoElement, PathBuilder, Styled};
 
-const CORNER_EXTENT: f32 = 40.;
+const CORNER_EXTENT: f32 = 72.;
 const SEGMENTS: usize = 96;
 
 fn corner_curve(extent: f32) -> Vec<(f32, f32)> {
@@ -68,7 +68,7 @@ mod tests {
     }
     #[test]
     fn extent_scales_without_invalid_coordinates() {
-        for extent in [0., 0.5, 12., 40.] {
+        for extent in [0., 0.5, 12., 40., 72.] {
             assert!(corner_curve(extent).iter().all(|(x,y)| x.is_finite() && y.is_finite() && *x >= 0. && *y >= 0.));
         }
     }
