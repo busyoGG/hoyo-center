@@ -239,8 +239,8 @@ impl Progress {
 fn fade(from: u32, to: u32) -> gpui::Background {
     gpui::linear_gradient(
         180.,
-        gpui::linear_color_stop(gpui::rgba((0x18181b << 8) | from), 0.),
-        gpui::linear_color_stop(gpui::rgba((0x18181b << 8) | to), 1.),
+        gpui::linear_color_stop(gpui::rgba((0x0c1220 << 8) | from), 0.),
+        gpui::linear_color_stop(gpui::rgba((0x0c1220 << 8) | to), 1.),
     )
 }
 fn install_category_label(field: &str) -> String {
@@ -767,33 +767,33 @@ impl Updater {
         let folder_hint = official_install_directory(&self.page_key)
             .map(|name| format!("主按钮选择父文件夹，安装到其下的“{name}”官方命名子文件夹。"))
             .unwrap_or_else(|| "官方文件夹名称未获取，请使用‘选择空目录’。".into());
-        div().p_5().rounded_lg().bg(rgb(0x302720)).flex().flex_col().gap_3()
+        div().p_5().rounded_lg().bg(rgb(0x172e34)).flex().flex_col().gap_3()
             .child(div().text_lg().child("全新安装 / 恢复安装"))
             .child(div().text_sm().child(format!("{folder_hint}‘选择空目录’直接使用所选文件夹。只预览、不立即创建，确认后才安装，并复用预下载缓存。完整校验与路径登记成功才算安装完成。")))
             .when_some(self.install_capability(), |el, support| el.child(div().text_sm().child(format!("{}：{}", support.title, support.reason))))
             .child(div().flex().gap_3()
-                .child(self.button("install-target", if downloaded { "选择位置并从缓存安装" } else { "选择全新安装位置" }, self.can_start(Operation::InstallPreview), 0xffad66)
+                .child(self.button("install-target", if downloaded { "选择位置并从缓存安装" } else { "选择全新安装位置" }, self.can_start(Operation::InstallPreview), 0x79e2cf)
                     .on_click(cx.listener(|this, _, _, cx| this.choose_install_target(false, cx))))
-                .child(self.button("install-empty", "选择空目录", self.can_start(Operation::InstallPreview), 0xc7c1b9)
+                .child(self.button("install-empty", "选择空目录", self.can_start(Operation::InstallPreview), 0xa7b5c8)
                     .on_click(cx.listener(|this, _, _, cx| this.choose_install_target(true, cx))))
-                .child(self.button("install-status", "检查安装恢复状态", self.can_start(Operation::InstallStatus), 0xc7c1b9)
+                .child(self.button("install-status", "检查安装恢复状态", self.can_start(Operation::InstallStatus), 0xa7b5c8)
                     .on_click(cx.listener(|this, _, _, cx| this.start_install(Operation::InstallStatus, None, cx)))))
             .when_some(self.install_plan.as_ref(), |el, plan| el
                 .child(div().text_sm().child(plan.summary()))
                 .child(div().flex().gap_3()
-                    .child(self.button("install-prepare", "确认此计划…", apply, 0xffad66).on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.button("install-prepare", "确认此计划…", apply, 0x79e2cf).on_click(cx.listener(move |this, _, _, cx| {
                         if apply { this.install_confirming = Some(Operation::InstallApply); cx.notify(); }
                     })))
-                    .child(self.button("install-retry", "显式重试原计划…", retry, 0xc7c1b9).on_click(cx.listener(move |this, _, _, cx| {
+                    .child(self.button("install-retry", "显式重试原计划…", retry, 0xa7b5c8).on_click(cx.listener(move |this, _, _, cx| {
                         if retry { this.install_confirming = Some(Operation::InstallRetry); cx.notify(); }
                     })))))
             .when_some(self.install_state.as_ref(), |el, state| el.child(div().text_sm().child(format!("安装阶段：{} · 重试动作：{}", state, self.install_retry.as_deref().unwrap_or("none")))))
             .when_some(self.install_confirming, |el, operation| el
                 .child("请核对上方游戏、版本、路径、全部音频及各文件系统空间。确认按此计划安装 / 重试？服务会重新校验空间；失败保留缓存，不自动重试。")
                 .child(div().flex().gap_3()
-                    .child(self.button("install-confirm", "确认执行原计划", self.can_start(operation), 0xffad66)
+                    .child(self.button("install-confirm", "确认执行原计划", self.can_start(operation), 0x79e2cf)
                         .on_click(cx.listener(move |this, _, _, cx| this.start_install(operation, None, cx))))
-                    .child(self.button("install-cancel", "取消安装确认", true, 0xc7c1b9)
+                    .child(self.button("install-cancel", "取消安装确认", true, 0xa7b5c8)
                         .on_click(cx.listener(|this, _, _, cx| { this.install_confirming = None; cx.notify(); })))))
     }
     fn with_page<R>(&mut self, key: &str, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -1148,8 +1148,8 @@ impl Updater {
             .py_3()
             .rounded_lg()
             .text_sm()
-            .bg(rgb(if active { color } else { 0x343437 }))
-            .text_color(rgb(if active { 0x221a14 } else { 0x93908c }))
+            .bg(rgb(if active { color } else { 0x263243 }))
+            .text_color(rgb(if active { 0x0c1724 } else { 0x8996a8 }))
             .when(active, |el| el.cursor_pointer().hover(|s| s.opacity(0.85)))
             .child(label)
     }
@@ -1159,7 +1159,7 @@ impl Updater {
         } else {
             &self.release
         };
-        let color = if pre { 0xb9adf4 } else { 0xffad66 };
+        let color = if pre { 0xb6a0ff } else { 0x79e2cf };
         let operation = if pre {
             Operation::Precheck
         } else {
@@ -1193,9 +1193,9 @@ impl Updater {
             .min_w_0()
             .p_6()
             .rounded_xl()
-            .bg(rgb(if pre { 0x292533 } else { 0x302720 }))
+            .bg(rgb(if pre { 0x231e37 } else { 0x172e34 }))
             .border_1()
-            .border_color(rgb(if pre { 0x62557e } else { 0x785333 }))
+            .border_color(rgb(if pre { 0x514276 } else { 0x2b615d }))
             .flex()
             .flex_col()
             .gap_4()
@@ -1231,10 +1231,10 @@ impl Updater {
                 div()
                     .min_h(px(74.))
                     .text_sm()
-                    .text_color(rgb(0xd6d0c8))
+                    .text_color(rgb(0xc0cad9))
                     .child(reason.to_owned()),
             )
-            .child(div().text_xs().text_color(rgb(0xaaa5a0)).child(if pre {
+            .child(div().text_xs().text_color(rgb(0x9aabba)).child(if pre {
                 "只存入缓存 · 不安装 · 不改变当前版本"
             } else {
                 "下载并安装 · 会更新游戏文件与版本"
@@ -1263,23 +1263,20 @@ impl Updater {
 impl Render for Updater {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let game = self.games.get(self.selected).cloned();
-        div().size_full().flex().bg(rgb(0x18181b)).text_color(rgb(0xf4f1ec)).font_family("Noto Sans CJK SC")
-            .child(div().w(px(220.)).h_full().flex().flex_col().p_5().gap_3().bg(rgb(0x202023))
+        div().size_full().flex().bg(rgb(0x0c1220)).text_color(rgb(0xe5edf7)).font_family("Noto Sans CJK SC")
+            .child(div().w(px(220.)).h_full().flex().flex_col().p_5().gap_3().bg(rgb(0x111b2b))
                 .child(div().flex().items_center().gap_3()
                     .child(img(artwork::app_icon()).size(px(44.)).rounded_lg().flex_shrink_0())
-                    .child(div().flex().flex_col().gap_1()
-                        .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).child("HOYO UPDATER"))
-                        .child(div().text_xs().text_color(rgb(0xffad66)).child("游戏资源管理"))))
-                .child(div().text_xs().text_color(rgb(0xaaa5a0)).mb_5().child("你的游戏，随时就绪"))
+                    .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).child("HOYO UPDATER")))
+                .child(div().text_xs().text_color(rgb(0x92a6bb)).mb_5().child("你的游戏，随时就绪"))
                 .children(self.games.iter().enumerate().map(|(index, game)| {
                     div().id(index).p_3().rounded_lg().flex().items_center().gap_3()
-                        .bg(rgb(if index == self.selected { 0x3b2a20 } else { 0x242426 }))
-                        .border_1().border_color(rgb(if index == self.selected { 0xff9d52 } else { 0x323235 }))
+                        .bg(rgb(if index == self.selected { 0x22374a } else { 0x162234 }))
                         .when_some(artwork::image(&game.code, false), |el, image| el.child(img(image).size(px(40.)).flex_shrink_0().rounded_lg().object_fit(ObjectFit::Cover)))
                         .child(div().flex_1().min_w_0().flex().flex_col().gap_2()
                             .child(game.name.clone())
-                            .child(div().text_xs().text_color(rgb(0xaaa5a0)).child(game.version.clone().unwrap_or("未安装".into())))
-                            .when(self.pages.get(&game.code).is_some_and(|p| p.busy), |el| el.child(div().text_xs().text_color(rgb(0xffad66)).child("运行中"))))
+                            .child(div().text_xs().text_color(rgb(0x92a6bb)).child(game.version.clone().unwrap_or("未安装".into())))
+                            .when(self.pages.get(&game.code).is_some_and(|p| p.busy), |el| el.child(div().text_xs().text_color(rgb(0x79e2cf)).child("运行中"))))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.selected != index {
@@ -1301,33 +1298,33 @@ impl Render for Updater {
                     .child(div().absolute().bottom_0().left_0().w_full().h(px(198.)).bg(fade(0, 0xff)))
                     .child(div().absolute().bottom_4().left_4().right_4().text_3xl().font_weight(gpui::FontWeight::BOLD)
                         .child(game.as_ref().map(|g| g.name.clone()).unwrap_or("欢迎使用".into()))))
-                .child(div().text_sm().text_color(rgb(0xaaa5a0)).child(format!("当前安装版本  {}", game.as_ref().and_then(|g| g.version.as_deref()).unwrap_or("未安装"))))
+                .child(div().text_sm().text_color(rgb(0x92a6bb)).child(format!("当前安装版本  {}", game.as_ref().and_then(|g| g.version.as_deref()).unwrap_or("未安装"))))
                 .child(div().flex().flex_col().gap_2()
-                    .child(div().text_xs().text_color(rgb(0xaaa5a0)).child(format!("安装目录  {}", game.as_ref().and_then(|g| g.dir.as_deref()).unwrap_or("尚未配置"))))
-                    .child(self.button("choose-path", "选择安装目录", self.can_change_path(), 0xc7c1b9)
+                    .child(div().text_xs().text_color(rgb(0x92a6bb)).child(format!("安装目录  {}", game.as_ref().and_then(|g| g.dir.as_deref()).unwrap_or("尚未配置"))))
+                    .child(self.button("choose-path", "选择安装目录", self.can_change_path(), 0xa7b5c8)
                         .on_click(cx.listener(|this, _, _, cx| this.choose_path(cx)))))
                 .child(div().flex().gap_4().child(self.card(false, cx)).child(self.card(true, cx)))
-                .when_some(self.confirming, |el, operation| el.child(div().p_5().rounded_lg().bg(rgb(0x332c29)).flex().flex_col().gap_3()
+                .when_some(self.confirming, |el, operation| el.child(div().p_5().rounded_lg().bg(rgb(0x343045)).flex().flex_col().gap_3()
                     .child(if operation == Operation::Predownload { "准备完成。确认开始预下载？仅保存缓存，可能占用较多磁盘空间，不会影响当前游戏。" } else { "准备完成。确认下载并安装更新？请先退出游戏，安装会修改游戏文件。" })
                     .child(div().flex().gap_3()
-                        .child(self.button("confirm", if operation == Operation::Predownload { "确认预下载" } else { "确认下载并安装" }, self.can_start(operation), if operation == Operation::Predownload { 0xb9adf4 } else { 0xffad66 })
+                        .child(self.button("confirm", if operation == Operation::Predownload { "确认预下载" } else { "确认下载并安装" }, self.can_start(operation), if operation == Operation::Predownload { 0xb6a0ff } else { 0x79e2cf })
                             .on_click(cx.listener(move |this, _, _, cx| this.start(operation, cx))))
-                        .child(self.button("cancel", "取消", !self.busy, 0xc7c1b9).on_click(cx.listener(|this, _, _, cx| { this.confirming = None; cx.notify(); }))))))
+                        .child(self.button("cancel", "取消", !self.busy, 0xa7b5c8).on_click(cx.listener(|this, _, _, cx| { this.confirming = None; cx.notify(); }))))))
                 .when(matches!(self.active, Some(Operation::Apply | Operation::Predownload | Operation::Check | Operation::Precheck | Operation::InstallApply | Operation::InstallRetry)), |el| {
-                    let color = if matches!(self.active, Some(Operation::Predownload | Operation::Precheck)) { 0xb9adf4 } else { 0xffad66 };
+                    let color = if matches!(self.active, Some(Operation::Predownload | Operation::Precheck)) { 0xb6a0ff } else { 0x79e2cf };
                     let fraction = self.progress.as_ref().map(|p| p.fraction()).unwrap_or(0.);
-                    el.child(div().p_5().rounded_lg().bg(rgb(0x242426)).flex().flex_col().gap_3()
+                    el.child(div().p_5().rounded_lg().bg(rgb(0x162234)).flex().flex_col().gap_3()
                         .child(if matches!(self.active, Some(Operation::Predownload | Operation::Precheck)) { "预下载进度" } else { "游戏更新进度" })
-                        .child(div().h(px(8.)).w_full().rounded_lg().bg(rgb(0x3c3a39))
+                        .child(div().h(px(8.)).w_full().rounded_lg().bg(rgb(0x29364b))
                             .child(div().h_full().w(gpui::relative(fraction)).rounded_lg().bg(rgb(color))))
-                        .child(div().text_sm().text_color(rgb(0xd6d0c8)).child(self.progress.as_ref().map(|p| p.label()).unwrap_or("正在获取资源清单…".into())))
-                        .child(div().text_xs().text_color(rgb(0xaaa5a0)).child("下载按资源大小统计；网速仅统计本次网络传输，缓存复用不计入网速。")))
+                        .child(div().text_sm().text_color(rgb(0xc0cad9)).child(self.progress.as_ref().map(|p| p.label()).unwrap_or("正在获取资源清单…".into())))
+                        .child(div().text_xs().text_color(rgb(0x92a6bb)).child("下载按资源大小统计；网速仅统计本次网络传输，缓存复用不计入网速。")))
                 })
                 .child(self.install_card(cx))
-                .when(self.writing(), |el| el.child(div().text_sm().text_color(rgb(0xaaa5a0)).child("下载在后台继续，可切换游戏、检查版本；为避免缓存冲突，请等待当前任务完成后开始另一项下载。")))
-                .child(div().p_4().rounded_lg().bg(rgb(0x242426)).text_sm().child(self.status.clone()))
-                .child(self.button("refresh", "重新检查版本", self.can_start(Operation::Availability), 0xc7c1b9).on_click(cx.listener(|this, _, _, cx| this.start(Operation::Availability, cx))))
-                .child(div().text_xs().text_color(rgb(0xaaa5a0)).child("预下载只缓存资源，不安装游戏。关闭窗口不会清除已下载缓存。")))
+                .when(self.writing(), |el| el.child(div().text_sm().text_color(rgb(0x92a6bb)).child("下载在后台继续，可切换游戏、检查版本；为避免缓存冲突，请等待当前任务完成后开始另一项下载。")))
+                .child(div().p_4().rounded_lg().bg(rgb(0x162234)).text_sm().child(self.status.clone()))
+                .child(self.button("refresh", "重新检查版本", self.can_start(Operation::Availability), 0xa7b5c8).on_click(cx.listener(|this, _, _, cx| this.start(Operation::Availability, cx))))
+                .child(div().text_xs().text_color(rgb(0x92a6bb)).child("预下载只缓存资源，不安装游戏。关闭窗口不会清除已下载缓存。")))
     }
 }
 fn main() {

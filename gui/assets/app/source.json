@@ -4,6 +4,6 @@
   "app_store_id": 1470182559,
   "source": "https://apps.apple.com/cn/app/id1470182559",
   "image_url": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/fd/5b/1f/fd5b1f46-b613-9e07-0b80-6451b2f84d39/AppIcon-0-0-1x_U007ephone-0-1-85-220.png/512x512bb.jpg",
-  "sha256": "b6fd7ebd23163f7ce2f2f8c39af3452565d4f56f384b02ec8f366c7c5e933b25",
-  "processing": "Converted to PNG; rounded transparent corners. Official artwork used as requested for local app branding. Not affiliated with miHoYo."
+  "sha256": "b082690c70a26ddc716651a8fa4c93683832f5cee5947cafc72976f54d87be61",
+  "processing": "Recolored cyan background to charcoal (#28282e) and blue rabbit strokes to orange (#ff9d52); white face, antialiasing and transparent rounded corners preserved. Unofficial customized artwork, not affiliated with miHoYo."
 }
