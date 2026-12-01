@@ -1,0 +1,18 @@
+[package]
+name = "hoyo-updater-gui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = "=0.2.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# GPUI 0.2.2 uses xattr 0.2, which requires libc's removed ENOATTR alias.
+libc = "=0.2.186"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

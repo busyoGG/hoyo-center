@@ -1,0 +1,31 @@
+# Local configuration and machine-specific installation paths
+/config.json
+/games.json
+/games.json.lock
+/hoyo-updater.desktop
+.env
+.env.*
+!.env.example
+
+# Game resources, staging and job state (never version game payloads)
+/chunks/
+/update-temp/
+/full/
+/install-jobs/
+/logs/
+/.workflow/
+
+# Build artifacts and executable backups
+/gui/target/
+/hoyodown
+/hoyodown.*
+/hoyo-updater-gui
+/hoyo-updater-gui.*
+*.bak
+*.bak-*
+*.next
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+*.log

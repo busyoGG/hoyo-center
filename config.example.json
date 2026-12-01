@@ -1,0 +1,7 @@
+{
+  "region": "cn",
+  "sophonRegion": "CNREL",
+  "threads": 4,
+  "gamesFile": "games.json",
+  "backupConfig": true
+}
