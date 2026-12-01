@@ -1,6 +1,11 @@
 use gpui::{Image, ImageFormat};
 use std::sync::{Arc, OnceLock};
 
+pub fn app_icon() -> Arc<Image> {
+    static ICON: OnceLock<Arc<Image>> = OnceLock::new();
+    ICON.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../assets/app/miyoushe.png").to_vec()))).clone()
+}
+
 pub const GAME_CODES: [&str; 5] = ["hk4e", "hkrpg", "nap", "bh3", "hyg"];
 const ICONS: [&[u8]; 5] = [
     include_bytes!("../assets/games/hk4e-icon.jpg"),
@@ -37,6 +42,12 @@ pub fn image(code: &str, banner: bool) -> Option<Arc<Image>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn official_app_icon_is_embedded_and_cached() {
+        let data = include_bytes!("../assets/app/miyoushe.png");
+        assert_eq!(&data[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+        assert!(Arc::ptr_eq(&app_icon(), &app_icon()));
+    }
     #[test]
     fn every_configured_game_has_distinct_cached_artwork() {
         let games: serde_json::Value =

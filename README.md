@@ -2,6 +2,10 @@
 
 游戏本体保留在配置的安装目录，源码仓库不包含游戏资源、下载缓存或个人路径配置。
 
+## 界面外观
+
+界面使用深灰背景、橙色主操作与选中态；预下载保留淡紫色以区别于正式更新。应用菜单和侧栏使用米游社蓝底兔子图标，素材来源与处理记录见 `gui/assets/app/source.json`。本项目不是米游社官方客户端。
+
 ## 初始化本机配置
 
 首次克隆后复制 `config.example.json` 为 `config.json`、`games.example.json` 为 `games.json`，再设置已有游戏路径；未安装的游戏保持空路径。构建 Go：`cd HoyoDown && go build -o ../hoyodown ./cmd/hoyodown`；构建 GUI：`cargo build --release --manifest-path gui/Cargo.toml`。
