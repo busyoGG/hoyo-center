@@ -5,6 +5,7 @@ use gpui::{
 use gpui::{ObjectFit, StyledImage, img};
 use serde::Deserialize;
 mod artwork;
+mod banner;
 #[cfg(test)]
 mod install_tests;
 #[cfg(test)]
@@ -1288,14 +1289,15 @@ impl Render for Updater {
                         }))
                 })))
             .child(div().id("content").flex_1().min_w_0().h_full().overflow_y_scroll().p_8().flex().flex_col().gap_5()
-                .child(div().w_full().h(px(318.)).flex_shrink_0().relative().rounded_xl().overflow_hidden()
+                .child(div().w_full().h(px(318.)).flex_shrink_0().relative().overflow_hidden()
                     .when_some(game.as_ref().and_then(|g| artwork::image(&g.code, true)), |el, image| {
                         // Artwork extends behind the heading; the fade is over real image pixels,
                         // not a separate block of translucent background below a clipped image.
                         let natural = ((f32::from(window.viewport_size().width) - 284.) * 9. / 16.).max(318.);
-                        el.child(img(image).w_full().h(px(natural)).rounded(px(28.)).object_fit(ObjectFit::Cover))
+                        el.child(img(image).w_full().h(px(natural)).object_fit(ObjectFit::Cover))
                     })
                     .child(div().absolute().bottom_0().left_0().w_full().h(px(198.)).bg(fade(0, 0xff)))
+                    .child(banner::corner_mask())
                     .child(div().absolute().bottom_4().left_4().right_4().text_3xl().font_weight(gpui::FontWeight::BOLD)
                         .child(game.as_ref().map(|g| g.name.clone()).unwrap_or("欢迎使用".into()))))
                 .child(div().text_sm().text_color(rgb(0x92a6bb)).child(format!("当前安装版本  {}", game.as_ref().and_then(|g| g.version.as_deref()).unwrap_or("未安装"))))

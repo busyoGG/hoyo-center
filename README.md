@@ -6,6 +6,8 @@
 
 界面保留原有深蓝配色、绿色更新卡片与紫色预下载卡片。仅应用菜单和侧栏的米游社兔子图标改为薄荷青底、深靛蓝线条、白色兔脸；这是非官方改色版本，素材来源与处理记录见 `gui/assets/app/source.json`。本项目不是米游社官方客户端。
 
+详情页横幅使用四阶超椭圆角（40px 过渡范围），保留原有图片比例、标题叠加与底部渐隐；GPUI 0.2 通过页面底色角部遮罩绘制轮廓，不使用普通圆弧圆角。
+
 ## 初始化本机配置
 
 首次克隆后复制 `config.example.json` 为 `config.json`、`games.example.json` 为 `games.json`，再设置已有游戏路径；未安装的游戏保持空路径。构建 Go：`cd HoyoDown && go build -o ../hoyodown ./cmd/hoyodown`；构建 GUI：`cargo build --release --manifest-path gui/Cargo.toml`。
