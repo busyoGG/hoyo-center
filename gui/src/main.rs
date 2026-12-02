@@ -121,6 +121,12 @@ struct PageState {
     picking_path: bool,
     selected_path: Option<PathBuf>,
     querying: bool,
+    /// Bumped whenever the installed state changes, so a query started earlier
+    /// cannot publish a version answer that is already out of date.
+    availability_epoch: u64,
+    query_epoch: u64,
+    /// Refresh requested while a query was still running; replayed when it ends.
+    refresh_after_query: bool,
     busy: bool,
     release: Option<Availability>,
     predownload: Option<Availability>,
@@ -636,6 +642,7 @@ impl Updater {
                 }
                 self.install_retry = None;
                 self.install_plan = None;
+                self.invalidate_availability();
                 self.release = None;
                 self.predownload = None;
             }
@@ -748,7 +755,12 @@ impl Updater {
                         this.install_reading = false;
                     }
                     match result {
-                        Ok(event) => this.reduce_install(operation, event),
+                        Ok(event) => {
+                            this.reduce_install(operation, event);
+                            if this.install_state.as_deref() == Some("registered") {
+                                this.start(Operation::Availability, cx);
+                            }
+                        },
                         Err(error) => {
                             this.status = error;
                             this.install_retry = None;
@@ -968,6 +980,9 @@ impl Updater {
         }
     }
     fn start(&mut self, operation: Operation, cx: &mut Context<Self>) {
+        if operation == Operation::Availability && self.defer_query_while_running() {
+            return;
+        }
         if !self.can_start(operation) {
             return;
         }
@@ -987,7 +1002,7 @@ impl Updater {
             return;
         }
         if operation == Operation::Availability {
-            self.querying = true;
+            self.begin_query();
         } else {
             self.busy = true;
             self.active = Some(operation);
@@ -1037,7 +1052,7 @@ impl Updater {
                 gpui::Timer::after(Duration::from_millis(100)).await;
                 while let Ok(event) = availability_receiver.try_recv() {
                     if this.update(cx, |this, cx| {
-                        this.with_page(&owner, |this| this.receive_availability(event));
+                        this.with_page(&owner, |this| this.accept_availability(event));
                         cx.notify();
                     }).is_err() { return; }
                 }
@@ -1059,6 +1074,16 @@ impl Updater {
                     if let Some(progress) = &mut this.progress { progress.speed_bps = 0.; }
                 }
                 let mut follow = None;
+                // Drop stale errors and fallback cards as well as stale version events.
+                if operation == Operation::Availability && !this.query_current() {
+                    this.refresh_after_query = false;
+                    this.start(Operation::Availability, cx);
+                    return;
+                }
+                if operation == Operation::Availability && this.refresh_after_query {
+                    this.refresh_after_query = false;
+                    follow = Some(Operation::Availability);
+                }
                 match result {
                     Err(error) => { if operation != Operation::Availability || !this.busy { this.status = error; } },
                     Ok(events) => {
@@ -1078,11 +1103,12 @@ impl Updater {
                                     complete = true;
                                     if this.configured_game(&owner, event.games) {
                                         this.status = event.user_message.unwrap_or("安装路径已保存。".into());
+                                        this.invalidate_availability();
                                         follow = Some(Operation::Availability);
                                     } else { this.status = "路径保存响应异常，请重新检查游戏列表。".into(); }
                                 }
                                 "availability" => {
-                                    this.receive_availability(event); complete = true;
+                                    this.accept_availability(event); complete = true;
                                 }
                                 "result" => {
                                     complete = true;
@@ -1096,6 +1122,7 @@ impl Updater {
                                                 release.available = false; release.title = "已下载 · 已是最新".into();
                                                 release.reason = "更新已下载并安装完成，可以直接游玩。".into();
                                             }
+                                            this.invalidate_availability();
                                             follow = Some(Operation::Availability);
                                         }
                                         if operation == Operation::Predownload {
@@ -1103,6 +1130,7 @@ impl Updater {
                                                 pre.available = false; pre.title = "已下载".into();
                                                 pre.reason = "资源已下载并校验；仅缓存，未安装、未修改游戏版本。".into();
                                             }
+                                            this.invalidate_availability();
                                         }
                                     }
                                 }
@@ -1124,6 +1152,31 @@ impl Updater {
             });
         }).detach();
         cx.notify();
+    }
+    /// Queue a refresh instead of dropping it when a query is already running.
+    fn defer_query_while_running(&mut self) -> bool {
+        if !self.querying {
+            return false;
+        }
+        self.refresh_after_query = true;
+        true
+    }
+    fn begin_query(&mut self) {
+        self.querying = true;
+        self.query_epoch = self.availability_epoch;
+    }
+    fn query_current(&self) -> bool {
+        self.query_epoch == self.availability_epoch
+    }
+    /// Ignore an answer whose version state was already replaced by an install or path change.
+    fn accept_availability(&mut self, event: Event) {
+        if !self.query_current() {
+            return;
+        }
+        self.receive_availability(event);
+    }
+    fn invalidate_availability(&mut self) {
+        self.availability_epoch = self.availability_epoch.wrapping_add(1);
     }
     fn receive_availability(&mut self, event: Event) {
         self.release = event.release;

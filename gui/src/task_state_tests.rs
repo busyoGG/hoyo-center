@@ -195,3 +195,34 @@ fn streamed_availability_keeps_owner_and_releases_query_after_timeout() {
     v.querying = false; // same completion path for bridge timeout/error
     assert!(v.can_start(Operation::Availability));
 }
+
+fn availability_event(version: &str, available: bool) -> Event {
+    serde_json::from_value(serde_json::json!({
+        "type": "availability",
+        "release": {"available": available, "version": version, "title": "发现新版本", "reason": "已下载并校验"},
+        "predownload": {"available": available, "version": version, "title": "可预下载", "reason": "已下载并校验"}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn stale_availability_cannot_reopen_an_update_after_install() {
+    let mut view = view();
+    view.release = Some(Availability {
+        available: false,
+        version: Some("2.0".into()),
+        title: "已下载 · 已是最新".into(),
+        reason: String::new(),
+    });
+    view.begin_query();
+    // A successful update bumps the epoch while that query is still running.
+    view.invalidate_availability();
+    view.accept_availability(availability_event("2.0", true));
+    let release = view.release.as_ref().unwrap();
+    assert!(!release.available, "stale query must not re-enable the update button");
+    assert_eq!(release.title, "已下载 · 已是最新");
+    // A query started after the change is accepted normally.
+    view.begin_query();
+    view.accept_availability(availability_event("3.0", true));
+    assert_eq!(view.release.as_ref().unwrap().version.as_deref(), Some("3.0"));
+}

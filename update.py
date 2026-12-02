@@ -16,6 +16,8 @@ import math
 import os
 import re
 import shutil
+import stat
+import uuid
 import subprocess
 import sys
 from collections import deque
@@ -123,6 +125,23 @@ def cache_environment(args: list[str], code: str | None = None) -> dict[str, str
     return env
 
 
+def subprocess_timeout(args: list[str]) -> int | None:
+    """Bound read-only queries only; never kill a download that is already writing.
+
+    A killed streaming download leaves a partially replaced game directory whose
+    version marker was never updated, so any command that can write files runs
+    without a fixed deadline.
+    """
+    if "--cache-status" in args:
+        return 600
+    if "--dry-run" in args:
+        return 120
+    action = args[:2]
+    if action and action[0] in ("sophon", "install"):
+        return None
+    return 30
+
+
 def run_hoyo(args: list[str], secret: str | None = None, stdin_data: str | None = None, log_output: bool = True, *, cache_code: str | None = None) -> str:
     env = cache_environment(args, cache_code)
     callback = PROGRESS_CALLBACK.get()
@@ -147,10 +166,8 @@ def run_hoyo(args: list[str], secret: str | None = None, stdin_data: str | None 
         out = "".join(lines)
         stdout = out
     else:
-        # Read-only cache verification can hash several GiB of existing payloads.
-        # Keep normal catalog queries bounded at 30s, without timing out a valid cache scan.
-        timeout = 600 if "--cache-status" in args else 30
-        proc = subprocess.run([str(BIN), *args], capture_output=True, text=True, input=stdin_data, env=env, timeout=timeout)
+        proc = subprocess.run([str(BIN), *args], capture_output=True, text=True, input=stdin_data, env=env,
+                              timeout=subprocess_timeout(args))
         out = proc.stdout + proc.stderr
         stdout = proc.stdout
     shown = redact(out)
@@ -334,6 +351,63 @@ def predownload_game(game: dict, args: argparse.Namespace) -> str:
             + (f"\n{detail}" if detail else ""))
 
 
+def publish_full_tree(source: Path, destination: Path):
+    """Copy a full update through directory handles, never destination symlinks."""
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+    def copy_entries(src, dst):
+        for name in os.listdir(src):
+            info = os.stat(name, dir_fd=src, follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode):
+                try:
+                    os.mkdir(name, stat.S_IMODE(info.st_mode), dir_fd=dst)
+                except FileExistsError:
+                    pass
+                child_src = os.open(name, directory_flags, dir_fd=src)
+                try:
+                    child_dst = os.open(name, directory_flags, dir_fd=dst)
+                    try:
+                        copy_entries(child_src, child_dst)
+                    finally:
+                        os.close(child_dst)
+                finally:
+                    os.close(child_src)
+            elif stat.S_ISREG(info.st_mode):
+                try:
+                    target = os.stat(name, dir_fd=dst, follow_symlinks=False)
+                except FileNotFoundError:
+                    target = None
+                if target is not None and not stat.S_ISREG(target.st_mode):
+                    raise RuntimeError(f"整包更新目标不是普通文件: {name}")
+                temporary = ".hoyo-update-" + uuid.uuid4().hex
+                try:
+                    with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=src), "rb") as reader:
+                        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                                               0o600, dir_fd=dst), "wb") as writer:
+                            shutil.copyfileobj(reader, writer)
+                            writer.flush()
+                            os.fchmod(writer.fileno(), stat.S_IMODE(info.st_mode))
+                            os.utime(writer.fileno(), ns=(info.st_atime_ns, info.st_mtime_ns))
+                    os.replace(temporary, name, src_dir_fd=dst, dst_dir_fd=dst)
+                finally:
+                    try:
+                        os.unlink(temporary, dir_fd=dst)
+                    except FileNotFoundError:
+                        pass
+            else:
+                raise RuntimeError(f"整包资源不是普通文件或目录: {name}")
+
+    src = os.open(source, directory_flags)
+    try:
+        dst = os.open(destination, directory_flags)
+        try:
+            copy_entries(src, dst)
+        finally:
+            os.close(dst)
+    finally:
+        os.close(src)
+
+
 def process_game(game: dict, args: argparse.Namespace) -> str:
     code, name = game["code"], game["name"]
     if not has_installation_paths(game):
@@ -361,7 +435,7 @@ def process_game(game: dict, args: argparse.Namespace) -> str:
         run_hoyo(cmd, gid, stdin_data=None if args.dry_run else "y\n", cache_code=code)
         if args.dry_run:
             return f"{name}: 指定 --full，预检通过（DRY-RUN，未下载）"
-        shutil.copytree(tmpdir, outdir, dirs_exist_ok=True)
+        publish_full_tree(tmpdir, outdir)
         set_config_version(cfg, latest)
         cleanup_downloads(f"{code}-{latest}-full", code=code, versions=[latest])
         return f"{name}: 整包更新 {current} -> {latest} 完成"

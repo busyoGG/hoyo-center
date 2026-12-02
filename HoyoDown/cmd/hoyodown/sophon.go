@@ -932,7 +932,11 @@ func updateAssets(oldProto, newProto []protoAsset, oldChunks, newChunks chunksIn
 		if a.IsDir {
 			continue
 		}
-		updated := false
+		old, hadOld := oldByName[next.Name]
+		// Reusing every chunk is not the same as "this file is already correct": a
+		// reordered or truncated chunk list keeps all hashes findable while the bytes
+		// on disk still differ. Only an identical file hash and size may be skipped.
+		updated := !hadOld || old.Hash != next.Hash || old.Size != next.Size
 		for _, c := range a.Chunks {
 			if c.OldOffset == -1 {
 				updated = true
@@ -1005,7 +1009,10 @@ func readManifestProto(ctx context.Context, client *http.Client, info manifestIn
 	if info.ChecksumMD5 != "" {
 		sum := md5.Sum(data)
 		if !strings.EqualFold(hex.EncodeToString(sum[:]), info.ChecksumMD5) {
-			fmt.Fprintf(os.Stderr, "Warning: manifest md5 mismatch for %s\n", info.ID)
+			// Chunk hashes come from this very manifest, so they cannot vouch for it.
+			// Installing from a manifest of unknown provenance must fail, not warn.
+			return nil, fmt.Errorf("manifest %s md5 mismatch: got %s want %s", info.ID,
+				hex.EncodeToString(sum[:]), info.ChecksumMD5)
 		}
 	}
 	return parseManifestProto(data)
@@ -1228,6 +1235,9 @@ func skipProtoValue(wt int, data []byte) ([]byte, error) {
 }
 
 func downloadAssets(ctx context.Context, client *http.Client, assets []asset, outputDir string, threads int, totalSize, diffSize int64, silent bool) error {
+	if err := os.MkdirAll(outputDir, 0o755); err != nil {
+		return err
+	}
 	ctx, reporter := withProgress(ctx)
 	ctx, network := withNetworkProgress(ctx, assets)
 	defer network.publish(true)
@@ -1285,26 +1295,39 @@ func downloadAssets(ctx context.Context, client *http.Client, assets []asset, ou
 }
 
 func writeAsset(ctx context.Context, client *http.Client, a asset, outputDir string, progress func(int64)) error {
-	outputPath := filepath.Join(outputDir, filepath.FromSlash(a.Name))
-	// Guard against path traversal: ensure the resolved path stays under outputDir.
-	cleanOutput := filepath.Clean(outputDir) + string(os.PathSeparator)
-	if !strings.HasPrefix(filepath.Clean(outputPath), cleanOutput) {
+	rel := filepath.FromSlash(a.Name)
+	if !filepath.IsLocal(rel) {
 		return fmt.Errorf("asset path escapes output directory: %s", a.Name)
 	}
-	tempPath := outputPath + "_tempUpdate"
+	// Rooted operations pin every path component: symlinked parents fail here
+	// instead of writing through the link to an unrelated directory.
+	root, err := os.OpenRoot(outputDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := installParents(root, filepath.ToSlash(rel), true); err != nil {
+		return err
+	}
+	outputPath := filepath.Join(outputDir, rel)
+
+	tempRoot, tempName := root, rel+"_tempUpdate"
+	var owned *os.Root
 	if dir := os.Getenv("HOYODOWN_TEMP_UPDATE_DIR"); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
+		owned, err = os.OpenRoot(dir)
+		if err != nil {
+			return err
+		}
+		defer owned.Close()
 		sum := md5.Sum([]byte(outputPath))
-		tempPath = filepath.Join(dir, hex.EncodeToString(sum[:])+"_"+filepath.Base(outputPath)+"_tempUpdate")
-	}
-	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
-		return err
+		tempRoot = owned
+		tempName = hex.EncodeToString(sum[:]) + "_" + filepath.Base(outputPath) + "_tempUpdate"
 	}
 
-	oldPath := outputPath
-	oldFile, _ := os.Open(oldPath)
+	oldFile, _ := root.OpenFile(rel, os.O_RDONLY, 0)
 	if oldFile != nil {
 		defer func() {
 			if oldFile != nil {
@@ -1313,7 +1336,7 @@ func writeAsset(ctx context.Context, client *http.Client, a asset, outputDir str
 		}()
 	}
 
-	out, err := os.OpenFile(tempPath, os.O_CREATE|os.O_RDWR, 0o644)
+	out, err := tempRoot.OpenFile(tempName, os.O_CREATE|os.O_RDWR|installNoFollow, 0o644)
 	if err != nil {
 		return err
 	}
@@ -1338,7 +1361,10 @@ func writeAsset(ctx context.Context, client *http.Client, a asset, outputDir str
 	if err := out.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tempPath, outputPath)
+	if owned == nil {
+		return root.Rename(tempName, rel)
+	}
+	return assetRename(owned, tempName, root, rel)
 }
 
 func chunkSpoolDir() string {

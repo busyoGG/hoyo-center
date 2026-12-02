@@ -46,5 +46,57 @@ class ReleasedBuildTests(unittest.TestCase):
             self.assertEqual(cfg.read_text(), original)
 
 
+class FullPublicationTests(unittest.TestCase):
+    def test_full_update_rejects_destination_symlinks_without_marking_version(self):
+        for kind in ('directory', 'file'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                game_dir, outside = root / 'game', root / 'outside'
+                game_dir.mkdir()
+                outside.mkdir()
+                cfg = game_dir / 'config.ini'
+                original = '[General]\ngame_version=3.2.0\n'
+                cfg.write_text(original)
+                external = outside / 'a.bin'
+                external.write_bytes(b'keep')
+                if kind == 'directory':
+                    (game_dir / 'data').symlink_to(outside, target_is_directory=True)
+                else:
+                    (game_dir / 'data').mkdir()
+                    (game_dir / 'data' / 'a.bin').symlink_to(external)
+                full = root / 'full'
+                source = full / 'nap-3.3.0-full'
+                (source / 'data').mkdir(parents=True)
+                (source / 'data' / 'a.bin').write_bytes(b'new')
+                game = dict(code='nap', name='Test', config=str(cfg), dir=str(game_dir))
+                args = argparse.Namespace(full=True, threads=4, silent=True, dry_run=False)
+                with patch.object(update, 'FULL', full), patch.object(update, 'game_id', return_value='fixture'), \
+                     patch.object(update, 'version_list', return_value=VERSIONS), patch.object(update, 'run_hoyo'), \
+                     patch.object(update, 'set_config_version') as write_version, patch.object(update, 'cleanup_downloads') as cleanup:
+                    with self.assertRaises((OSError, RuntimeError)):
+                        update.process_game(game, args)
+                    write_version.assert_not_called()
+                    cleanup.assert_not_called()
+                self.assertEqual(external.read_bytes(), b'keep')
+                self.assertEqual(cfg.read_text(), original)
+                self.assertTrue(source.exists())
+
+    def test_full_publication_copies_nested_files_and_retains_executable_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src, dst = root / 'src', root / 'dst'
+            (src / 'data').mkdir(parents=True)
+            dst.mkdir()
+            (src / 'data' / 'a.bin').write_bytes(b'new')
+            (src / 'game.exe').write_bytes(b'program')
+            (src / 'game.exe').chmod(0o755)
+            (dst / 'unrelated').write_bytes(b'keep')
+            update.publish_full_tree(src, dst)
+            self.assertEqual((dst / 'data' / 'a.bin').read_bytes(), b'new')
+            self.assertEqual((dst / 'game.exe').stat().st_mode & 0o777, 0o755)
+            self.assertEqual((dst / 'unrelated').read_bytes(), b'keep')
+            self.assertEqual(list(dst.rglob('.hoyo-update-*')), [])
+
+
 if __name__ == "__main__":
     unittest.main()

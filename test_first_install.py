@@ -153,6 +153,46 @@ class RegistrationTests(ExecutionTests):
 
 
 class RecoveryTests(ExecutionTests):
+    def test_complete_staging_recovers_before_verified_journal_with_low_space(self):
+        import types
+        for interrupted in ("fetch", "verify"):
+            with self.subTest(interrupted=interrupted):
+                self.target = self.root / ("target-" + interrupted)
+                preview = self.preview()
+                original = self.content
+                def interrupt(action, request):
+                    result = original(action, request)
+                    if action == interrupted:
+                        raise install.InstallError("simulated interruption before verified journal")
+                    return result
+                with patch.object(install, 'run_content', interrupt):
+                    self.assertFalse(self.apply(preview)['ok'])
+                self.calls.clear()
+                tight = types.SimpleNamespace(f_frsize=4096, f_bsize=4096, f_bavail=1)
+                with patch.object(install.os, 'fstatvfs', return_value=tight):
+                    result = self.apply(preview)
+                self.assertTrue(result['ok'], result)
+                self.assertEqual(self.calls, ['verify'])
+                # Next subcase represents a separate uninstalled game fixture.
+                games = json.loads(self.games.read_text())
+                games[0].update(dir=None, config=None)
+                self.games.write_text(json.dumps(games))
+
+    def test_incomplete_staging_still_needs_download_space(self):
+        import types
+        preview = self.preview()
+        with patch.object(install, 'run_content', side_effect=install.InstallError('interrupted fetch')):
+            self.assertFalse(self.apply(preview)['ok'])
+        self.calls.clear()
+        tight = types.SimpleNamespace(f_frsize=4096, f_bsize=4096, f_bavail=1)
+        with patch.object(install.os, 'fstatvfs', return_value=tight), \
+             patch.object(install, 'capacity', wraps=install.capacity) as check_space:
+            result = self.apply(preview)
+        self.assertFalse(result['ok'])
+        check_space.assert_called_once()
+        self.assertEqual(self.calls, ['verify'])
+        self.assertFalse(self.target.exists())
+
     def test_rename_then_journal_failure_reconciles_inode(self):
         preview = self.preview()
         real = install.rename_noreplace
@@ -186,6 +226,57 @@ class RecoveryTests(ExecutionTests):
         self.assertFalse(self.apply(preview)['ok'])
         self.assertEqual(self.calls, [])
         self.assertEqual((self.target / 'foreign').read_bytes(), b'keep')
+
+
+    def job_dir(self, preview):
+        return self.root / (".hoyo-install-" + preview["plan_id"])
+
+    def test_crash_before_job_identity_recovers_without_refetch(self):
+        preview = self.preview()
+        self.job_dir(preview).mkdir(mode=0o700)
+        self.calls.clear()
+        result = self.apply(preview)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.calls, ["fetch", "verify"])
+
+    def test_crash_before_payload_identity_recovers_without_refetch(self):
+        preview = self.preview()
+        job = self.job_dir(preview)
+        job.mkdir(mode=0o700)
+        (job / "payload").mkdir(mode=0o700)
+        records = self.root / "install-jobs" / (preview["plan_id"] + ".json")
+        record = json.loads(records.read_text())
+        st = job.stat()
+        record["journal"]["job_identity"] = [st.st_dev, st.st_ino]
+        records.write_text(json.dumps(record))
+        self.calls.clear()
+        result = self.apply(preview)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.calls, ["fetch", "verify"])
+
+    def test_foreign_content_in_orphan_job_dir_is_rejected(self):
+        preview = self.preview()
+        job = self.job_dir(preview)
+        job.mkdir(mode=0o700)
+        (job / "foreign").write_bytes(b"keep")
+        self.calls.clear()
+        result = self.apply(preview)
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.calls, [])
+        self.assertEqual((job / "foreign").read_bytes(), b"keep")
+
+
+    def test_verified_retry_needs_no_second_installation_space(self):
+        import types
+        preview = self.preview()
+        with patch.object(install, 'rename_noreplace', side_effect=OSError('interrupted publish')):
+            self.assertFalse(self.apply(preview)['ok'])
+        self.calls.clear()
+        tight = types.SimpleNamespace(f_frsize=4096, f_bsize=4096, f_bavail=1)
+        with patch.object(install.os, 'fstatvfs', return_value=tight):
+            result = self.apply(preview)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(self.calls, ['verify'])
 
 
 class HygExecutionTests(ExecutionTests):
@@ -222,6 +313,7 @@ class HygExecutionTests(ExecutionTests):
         self.assertEqual(saved[0]['code'], 'hyg')
         self.assertEqual(saved[0]['dir'], str(self.target))
         self.assertEqual(saved[1]['dir'], 'preserve')
+
 
 
 if __name__ == '__main__':

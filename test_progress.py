@@ -72,7 +72,7 @@ class ProgressTests(unittest.TestCase):
 
     def test_cache_verification_timeout_does_not_extend_normal_queries(self):
         import subprocess
-        for args, expected in [(["sophon", "--cache-status"], 600), (["game", "--json"], 30)]:
+        for args, expected in [(["sophon", "--dry-run", "--cache-status"], 600), (["game", "--json"], 30)]:
             with self.subTest(args=args), patch.object(update.subprocess, "run",
                     return_value=subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")) as run, \
                     patch.object(update, "log"):
@@ -84,6 +84,24 @@ class ProgressTests(unittest.TestCase):
         with patch.object(update, "GAMES", [dict(code="nap")]),              patch.object(update, "process_game", side_effect=RuntimeError("failed")),              patch.object(update, "log"), redirect_stdout(io.StringIO()):
             self.assertEqual(gui_bridge.main(["apply", "nap"]), 1)
         self.assertIs(update.PROGRESS_CALLBACK.get(), original)
+
+class DownloadTimeoutTests(unittest.TestCase):
+    def test_writes_are_never_killed_by_a_fixed_timeout(self):
+        import subprocess
+        cases = [(["sophon", "update", "gid", "game", "1.0", "2.0", "/games/x"], None),
+                 (["sophon", "full", "gid", "game", "2.0", "/tmp/full"], None),
+                 (["sophon", "update", "gid", "game", "1.0", "2.0", "/games/x", "--cache-only"], None),
+                 (["install", "fetch", "--json"], None),
+                 (["sophon", "update", "gid", "game", "1.0", "2.0", "/games/x", "--dry-run"], 120),
+                 (["game", "nap", "--json"], 30)]
+        for args, expected in cases:
+            with self.subTest(args=args), patch.object(
+                    update.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")) as run, \
+                    patch.object(update, "log"):
+                update.run_hoyo(args)
+                self.assertEqual(run.call_args.kwargs["timeout"], expected)
+
 
 if __name__ == "__main__":
     unittest.main()

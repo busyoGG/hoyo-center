@@ -184,7 +184,15 @@ fn install_apply_registered_only_and_receipt_identity() {
         vec![event("install_result", Some("registered"), Some(true))],
     )
     .unwrap();
+    v.begin_query();
+    let stale = serde_json::from_value(serde_json::json!({
+        "type": "availability",
+        "release": {"available": true, "version": "old", "title": "未安装", "reason": ""}
+    })).unwrap();
     v.reduce_install(Operation::InstallRetry, e);
+    assert!(!v.query_current());
+    v.accept_availability(stale);
+    assert!(v.release.is_none(), "pre-install response must not overwrite registered state");
     assert_eq!(v.games[0].version.as_deref(), Some("1.2"));
     assert_eq!(v.games[0].dir.as_deref(), Some("/fixture/new"));
     assert!(v.games[1].version.is_none());

@@ -87,6 +87,56 @@ def identity(st):
     return [st.st_dev, st.st_ino]
 
 
+def owned_dir(parent_fd, name, journal, key, save):
+    """Recover an empty private directory left before its identity was journaled."""
+    try:
+        os.mkdir(name, 0o700, dir_fd=parent_fd)
+        os.fsync(parent_fd)
+    except FileExistsError:
+        pass
+    st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    if not stat.S_ISDIR(st.st_mode):
+        raise InstallError("暂存任务不是目录，拒绝复用")
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise InstallError("暂存任务所有权不匹配")
+    handle = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    try:
+        if os.listdir(handle):
+            raise InstallError("暂存目录内容不属于本次安装，拒绝复用")
+    finally:
+        os.close(handle)
+    journal[key] = identity(st)
+    save()
+
+
+def tree_bytes(path):
+    """Bytes currently stored under path, following no symlink."""
+    total = 0
+    try:
+        entries = os.scandir(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    with entries:
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    total += tree_bytes(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    st = entry.stat(follow_symlinks=False)
+                    total += min(st.st_size, st.st_blocks * 512)
+            except FileNotFoundError:
+                continue
+    return total
+
+
+def staged_bytes(job_path, plan):
+    """Credit allocated payload/spool only; scratch files are rebuilt on retry."""
+    return (min(tree_bytes(Path(job_path) / "payload"), int(plan["installed_bytes"]))
+            + min(tree_bytes(Path(job_path) / "spool"), int(plan.get("cache_bytes", plan["network_bytes"]))))
+
+
 def atomic_json(fd, name, value):
     temporary = ".tmp-" + str(uuid.uuid4())
     out = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
@@ -209,7 +259,7 @@ def run_content(action, request):
     return event.get("content", event) if action == "plan" else event
 
 
-def capacity(parent_fd, content):
+def capacity(parent_fd, content, reusable_bytes=0):
     # All first-install bytes deliberately colocated: target-local private spool and scratch.
     fs = os.fstatvfs(parent_fd)
     block = fs.f_frsize or fs.f_bsize
@@ -221,13 +271,17 @@ def capacity(parent_fd, content):
     chunks = {chunk.get("url", "") for asset in content.get("assets", []) for chunk in asset.get("chunks", [])}
     allocation_overhead = (len(paths) * 2 + len(parents) + len(chunks) * 2 + 16) * block
     peak = max(int(content.get("peak_bytes", 0)), installed * 2 + cache) + allocation_overhead + 16 * 1024 * 1024
-    peak = ((peak + block - 1) // block) * block
+    # A retry already owns payload/spool bytes on disk; charging the full first-install
+    # peak again would reject a resume that only needs to verify and rename.
+    reusable = max(int(reusable_bytes), 0)
+    required = max(peak - min(reusable, peak), allocation_overhead + 16 * 1024 * 1024)
+    required = ((required + block - 1) // block) * block
     available = fs.f_bavail * block
-    if available < peak:
+    if available < required:
         raise InstallError("目标文件系统可用空间不足（包含缓存、暂存及安全余量）", "insufficient_space")
     return [{"device": os.fstat(parent_fd).st_dev, "network_bytes": int(content["network_bytes"]),
-             "installed_bytes": installed, "cache_bytes": cache, "additional_peak_bytes": peak,
-             "available_bytes": available}]
+             "installed_bytes": installed, "cache_bytes": cache, "additional_peak_bytes": required,
+             "reusable_bytes": reusable, "available_bytes": available}]
 
 
 def preview_install(code, target):
@@ -368,18 +422,14 @@ def apply_install(code, plan_id, expected):
                     plan, journal = record["plan"], record["journal"]
                     job_name = ".hoyo-install-" + plan_id
                     if "job_identity" not in journal:
-                        os.mkdir(job_name, 0o700, dir_fd=parent)
-                        journal["job_identity"] = identity(os.stat(job_name, dir_fd=parent, follow_symlinks=False))
-                        save()
+                        owned_dir(parent, job_name, journal, "job_identity", save)
                     job_path = Path(target["parent"]) / job_name
                     with directory(job_path) as job:
                         st = os.fstat(job)
                         if identity(st) != journal["job_identity"] or st.st_uid != os.getuid() or st.st_mode & 0o077:
                             raise InstallError("暂存任务所有权不匹配")
                         if "payload_identity" not in journal:
-                            os.mkdir("payload", 0o700, dir_fd=job)
-                            journal["payload_identity"] = identity(os.stat("payload", dir_fd=job, follow_symlinks=False))
-                            save()
+                            owned_dir(job, "payload", journal, "payload_identity", save)
                         def target_identity():
                             try:
                                 return identity(os.stat(target["leaf"], dir_fd=parent, follow_symlinks=False))
@@ -401,22 +451,32 @@ def apply_install(code, plan_id, expected):
                         request = {"schema_version": 1, "plan": plan, "plan_digest": expected,
                                    "payload_root": str(payload), "scratch_root": str(job_path / "scratch"),
                                    "spool_root": str(job_path / "spool")}
+                        receipt = None
                         if not published:
                             current = target_identity()
                             allowed = target["initial_identity"]
                             if current != allowed and not ((journal.get("empty_removed") or journal.get("empty_removal_intent")) and current is None):
                                 raise InstallError("目标目录已改变，拒绝覆盖")
-                            capacity(parent, plan)
+                            # A crash may leave a complete payload before the verified journal.
+                            if journal["state"] in ("downloading", "verifying"):
+                                try:
+                                    receipt = run_content("verify", request)
+                                except InstallError:
+                                    pass
+                            needs_fetch = receipt is None and journal["state"] in ("planned", "downloading", "verifying")
+                            if needs_fetch:
+                                capacity(parent, plan, reusable_bytes=staged_bytes(job_path, plan))
                             for child in ("scratch", "spool"):
                                 try:
                                     os.mkdir(child, 0o700, dir_fd=job)
                                 except FileExistsError:
                                     pass
-                            if journal["state"] in ("planned", "downloading", "verifying"):
+                            if needs_fetch:
                                 save("downloading")
                                 run_content("fetch", request)
-                            save("verifying")
-                        receipt = run_content("verify", request)
+                                save("verifying")
+                        if receipt is None:
+                            receipt = run_content("verify", request)
                         journal["receipt"] = receipt
                         if not published:
                             save("verified")

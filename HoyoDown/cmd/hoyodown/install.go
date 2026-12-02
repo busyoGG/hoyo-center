@@ -469,7 +469,7 @@ func installParents(root *os.Root, p string, create bool) error {
 		cur = path.Join(cur, part)
 		st, e := root.Lstat(cur)
 		if os.IsNotExist(e) && create {
-			if e = root.Mkdir(cur, 0700); e != nil {
+			if e = root.Mkdir(cur, 0700); e != nil && !os.IsExist(e) {
 				return e
 			}
 			st, e = root.Lstat(cur)
