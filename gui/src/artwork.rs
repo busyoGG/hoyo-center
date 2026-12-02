@@ -3,7 +3,13 @@ use std::sync::{Arc, OnceLock};
 
 pub fn app_icon() -> Arc<Image> {
     static ICON: OnceLock<Arc<Image>> = OnceLock::new();
-    ICON.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../assets/app/miyoushe.png").to_vec()))).clone()
+    ICON.get_or_init(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../assets/app/miyoushe.png").to_vec(),
+        ))
+    })
+    .clone()
 }
 
 pub const GAME_CODES: [&str; 5] = ["hk4e", "hkrpg", "nap", "bh3", "hyg"];

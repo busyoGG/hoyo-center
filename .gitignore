@@ -17,6 +17,9 @@
 
 # Build artifacts and executable backups
 /gui/target/
+/target/
+/task-results/
+/repair-plans/
 /hoyodown
 /hoyodown.*
 /hoyo-updater-gui

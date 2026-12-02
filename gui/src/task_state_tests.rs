@@ -2,6 +2,10 @@ use super::*;
 fn view() -> Updater {
     Updater {
         root: PathBuf::new(),
+        exit_confirming: false,
+        exit_requested: false,
+        theme: theme::Theme::default(),
+        appearance: appearance::Appearance::default(),
         games: ["a", "b"]
             .iter()
             .map(|code| Game {
@@ -27,6 +31,7 @@ fn available() -> Availability {
         version: Some("2.0".into()),
         title: String::new(),
         reason: String::new(),
+        cache_complete: None,
     }
 }
 #[test]
@@ -83,7 +88,11 @@ fn uninstalled_game_disables_update_but_allows_resource_downloads() {
     for operation in [Operation::Check, Operation::Apply] {
         assert!(!view.can_start(operation));
     }
-    for operation in [Operation::Availability, Operation::Precheck, Operation::Predownload] {
+    for operation in [
+        Operation::Availability,
+        Operation::Precheck,
+        Operation::Predownload,
+    ] {
         assert!(view.can_start(operation));
     }
     view.select_game(1);
@@ -94,9 +103,22 @@ fn uninstalled_game_disables_update_but_allows_resource_downloads() {
 fn unsupported_first_install_does_not_block_full_resource_download() {
     let mut v = view();
     v.games[0].error = Some("未安装".into());
-    v.games[0].install_support = Some(Availability {available:false,version:None,title:"暂不支持首次安装".into(),reason:"请使用预下载".into()});
+    v.games[0].install_support = Some(Availability {
+        available: false,
+        version: None,
+        title: "暂不支持首次安装".into(),
+        reason: "请使用预下载".into(),
+        cache_complete: None,
+    });
     v.predownload = Some(available());
     assert!(!v.can_start(Operation::InstallPreview));
+    v.querying = true;
+    assert!(
+        v.can_change_path(),
+        "path selection must not depend on install support or version lookup"
+    );
+    assert!(v.can_start(Operation::SetPath));
+    v.querying = false;
     assert!(v.can_start(Operation::Availability));
     assert!(v.can_start(Operation::Precheck));
     assert!(v.can_start(Operation::Predownload));
@@ -111,6 +133,7 @@ fn path_selection_is_locked_only_for_active_game_and_config_writes() {
     assert!(!view.can_change_path());
     view.select_game(1);
     assert!(view.can_change_path());
+    assert!(view.can_start(Operation::SetPath));
     view.picking_path = true;
     assert!(!view.can_start(Operation::Check));
     view.select_game(0);
@@ -165,6 +188,44 @@ fn background_progress_does_not_replace_visible_game_progress() {
 }
 
 #[test]
+fn repair_needs_an_install_and_confirmation_and_locks_shared_writes() {
+    let mut v = view();
+    assert!(!v.can_start(Operation::RepairCheck));
+    v.games[0].dir = Some("/test/game".into());
+    v.games[0].version = Some("1.0".into());
+    assert!(v.can_start(Operation::RepairCheck));
+    assert!(!v.can_start(Operation::RepairApply));
+    v.repair_ready = true;
+    v.repair_summary = Some("发现 2 个异常文件".into());
+    v.status = "发现 2 个异常文件".into();
+    assert!(v.can_start(Operation::RepairApply));
+    v.receive_availability(availability_event("2.0", true));
+    assert_eq!(v.status, "发现 2 个异常文件");
+    v.busy = true;
+    v.active = Some(Operation::RepairApply);
+    v.select_game(1);
+    v.release = Some(available());
+    assert!(v.can_start(Operation::Availability));
+    assert!(!v.can_start(Operation::Apply));
+    v.select_game(0);
+    assert!(v.repair_ready);
+    assert!(!v.can_change_path());
+}
+#[test]
+fn completion_remains_visible_after_refresh_and_switching_games() {
+    let mut v = view();
+    v.mark_completed("更新完成 · 可以启动游戏");
+    v.receive_availability(availability_event("2.0", false));
+    assert_eq!(v.status, "更新完成 · 可以启动游戏");
+    v.select_game(1);
+    assert!(v.completion_notice.is_none());
+    v.select_game(0);
+    assert_eq!(
+        v.completion_notice.as_deref(),
+        Some("更新完成 · 可以启动游戏")
+    );
+}
+#[test]
 fn startup_restore_lookup_does_not_suppress_automatic_version_query() {
     let mut v = view();
     v.install_reading = true; // List callback starts InstallStatus before Availability.
@@ -213,16 +274,23 @@ fn stale_availability_cannot_reopen_an_update_after_install() {
         version: Some("2.0".into()),
         title: "已下载 · 已是最新".into(),
         reason: String::new(),
+        cache_complete: None,
     });
     view.begin_query();
     // A successful update bumps the epoch while that query is still running.
     view.invalidate_availability();
     view.accept_availability(availability_event("2.0", true));
     let release = view.release.as_ref().unwrap();
-    assert!(!release.available, "stale query must not re-enable the update button");
+    assert!(
+        !release.available,
+        "stale query must not re-enable the update button"
+    );
     assert_eq!(release.title, "已下载 · 已是最新");
     // A query started after the change is accepted normally.
     view.begin_query();
     view.accept_availability(availability_event("3.0", true));
-    assert_eq!(view.release.as_ref().unwrap().version.as_deref(), Some("3.0"));
+    assert_eq!(
+        view.release.as_ref().unwrap().version.as_deref(),
+        Some("3.0")
+    );
 }

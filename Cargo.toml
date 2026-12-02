@@ -1,0 +1,13 @@
+[workspace]
+members = ["gui", "updater-core"]
+resolver = "3"
+exclude = ["vendor/gpui"]
+
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

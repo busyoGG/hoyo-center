@@ -1,91 +1,43 @@
-# 米哈游游戏增量更新器（Linux）
+# Hoyo Updater
 
-游戏本体保留在配置的安装目录，源码仓库不包含游戏资源、下载缓存或个人路径配置。
+纯 Rust＋GPUI 的米哈游游戏更新器（Linux / Wayland）。界面、下载、校验、缓存、更新、首次安装和修复均在同一进程中运行，**不需要 Python 或 Go**。
 
-## 界面外观
+## 启动
 
-界面保留原有深蓝配色、绿色更新卡片与紫色预下载卡片。仅应用菜单和侧栏的米游社兔子图标改为薄荷青底、深靛蓝线条、白色兔脸；这是非官方改色版本，素材来源与处理记录见 `gui/assets/app/source.json`。本项目不是米游社官方客户端。
+直接打开项目根目录的 `hoyo-updater-gui`，或从应用菜单打开「米哈游游戏更新器」。默认以可执行文件所在目录读取配置，也可传入数据目录：
 
-详情页横幅使用四阶超椭圆角（72px 过渡范围），保留原有图片比例、标题叠加与底部渐隐；GPUI 0.2 通过页面底色角部遮罩绘制轮廓，不使用普通圆弧圆角。
+```sh
+./hoyo-updater-gui /path/to/data
+```
 
-## 初始化本机配置
+首次运行自动创建五款游戏列表，所有安装路径默认为空，不扫描或自动接入本机游戏。点击「选择安装位置」自行指定；选中已有游戏会识别并登记，否则预览安装到官方命名的子目录，确认后才开始安装。已有用户选择的路径不会被重置。`config.example.json` 和 `games.example.json` 可用于手动配置。
 
-首次克隆后复制 `config.example.json` 为 `config.json`、`games.example.json` 为 `games.json`，再设置已有游戏路径；未安装的游戏保持空路径。构建 Go：`cd HoyoDown && go build -o ../hoyodown ./cmd/hoyodown`；构建 GUI：`cargo build --release --manifest-path gui/Cargo.toml`。
+## 功能
 
-本仓库跟踪 `HoyoDown/` 源码及本地修改，不是仅记录一个子模块指针。原有嵌套 Git 历史保留在本机；上层仓库不修改其提交或远端。
+- 正式更新与预下载独立显示；按字节显示进度、网速、安装进度及完成结果。
+- 兼容既有分片、断点续传和按游戏／版本保存的缓存资源包；安装优先复用缓存。
+- 首次安装保留原神国服与星布谷地国服的完整安装支持；其他游戏可管理已有安装及下载资源。
+- 修复按当前版本官方清单，只替换缺失／损坏文件，不升级、不删除额外文件。
+- 浅色／深色／自动外观；关闭窗口后继续任务、托盘常驻、成功或失败时系统通知，再次启动打开原进程。
 
-## 改哪里
+托盘使用 StatusNotifierItem，通知使用 freedesktop Notifications。桌面不支持这些服务时，可再次启动应用打开原窗口查看结果。真正退出请使用托盘「退出」；执行写入任务时会先确认中断。
 
-1. games.json：改游戏目录 / config.ini 路径。
-   - 每项字段：code（hk4e/hkrpg/nap/bh3）、name、config、dir。
-   - 程序从 config 读 game_version 作为当前版本；从 dir 就地增量更新。
-2. config.json：改全局设置。
-   - region: 当前是 cn。
-   - sophonRegion: 当前 CNREL。
-   - threads: 下载线程，默认 4。
-   - spoolDir: 分片缓存目录，默认 /home/busyo/Dev/hoyo-updater/chunks。
-   - tempUpdateDir: 更新中的临时文件目录，默认 /home/busyo/Dev/hoyo-updater/update-temp。
-   - fullDir: --full 整包下载目录，默认 /home/busyo/Dev/hoyo-updater/full。
+## 构建与验证
 
-不使用系统 /tmp。所有下载中间文件都留在项目文件夹里。
+需要 Rust 工具链和 GPUI 的 Linux 系统开发库。
 
-## 内存安全 + 断点复用
+```sh
+cargo build --release -p hoyo-updater-gui
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
 
-分片不再整体进内存：
+构建产物为 `target/release/hoyo-updater-gui`。`vendor/gpui` 保留三处 Linux 定制：最后一个窗口关闭后继续运行的 `keep-alive` 特性，背景、边框和图片裁剪统一使用的四阶超椭圆圆角，以及主题扩散动画使用的进程内绘制帧快照（不截取桌面）。横幅仅顶部保留圆角，底部自然渐隐。测试使用临时目录、本地 HTTP 和模拟桌面服务，不下载或修改真实游戏资源。
 
-- 缓存按 `chunks/<游戏代码>/<目标版本>/<区域>/` 隔离；完整分片直接复用，未完成的 `.chunk.part` 使用 HTTP Range 续传，不支持 Range 时安全重下。
-- 后台检查发现当前任务有至少 128 个完整分片时自动打包；预下载完成后也会打包。采用不重复压缩的 `resources-*.pack` 和 `index.json`，索引记录游戏、版本、大小、分片偏移与完成状态。
-- 首次整理逐项校验内容；包和索引安全落盘后才移除已收纳分片。旧根目录缓存可直接复用，未归属本次任务的分片和残缺分片不会清除。打包时需要额外的临时磁盘空间，空间不足保留原缓存。
-- 日常状态检查核对官方版本标识、索引和包的大小、修改时间、变更时间、文件标识，不再逐片读取全量资源；包发生变化则重新核验，损坏或缺失不算已下载。真实更新仍逐项校验解压后的大小与 MD5。
-- 下载、解压、校验及包内读取均使用有界流式缓冲；仅正式更新成功后清理本次游戏、版本、区域的缓存与临时目录，不清空共享根目录或其他游戏缓存。
+## 数据与兼容
 
-## 当前识别到的游戏
+下载与预下载缓存默认统一存放在 `~/.cache/hoyo_updater/`：`chunks/<游戏>/<版本>/<区服>/` 保存分片与资源包，`update-temp/` 和 `full/` 保存下载暂存。首次安装的事务暂存目录仍留在目标磁盘，避免跨盘发布；安装恢复记录不会作为缓存清理。可通过 `config.json` 的 `cacheDir` 指定其他缓存根目录；已有显式 `spoolDir`、`tempUpdateDir`、`fullDir` 配置仍受支持。
 
-| 游戏 | code | 当前版本 | config.ini |
-|---|---|---|---|
-| 原神 | hk4e | 7.2.0 | /home/busyo/Games/Genshin Impact/Genshin Impact Game/config.ini |
-| 崩坏：星穹铁道 | hkrpg | 4.7.0 | /home/busyo/Games/Star Rail/Game/config.ini |
-| 绝区零 | nap | 3.3.0 | /home/busyo/Games/ZenlessZoneZero Game/config.ini |
-| 崩坏3 | bh3 | 9.1.0 | /home/busyo/Games/Honkai3rd/config.ini |
+`games.json`、`config.json`、游戏目录、缓存、安装恢复记录和日志均不纳入 Git。Python／Go 旧后端及其测试、可执行文件已移除；构建和运行只使用 Rust，不需要安装旧后端。既有缓存与旧安装恢复记录的兼容支持仍保留。
 
-先确认最新版本号能查到，再决定是否真正更新。
-
-## 用法
-
-在 /home/busyo/Dev/hoyo-updater：
-
-    # 1. 预览（不写游戏目录）
-    python3 update.py
-
-    # 2. 只更新崩坏3
-    python3 update.py --game bh3
-
-    # 3. 真正执行
-    python3 update.py --apply
-
-    # 4. 强制整包下载到 fullDir 再覆盖
-    python3 update.py --game bh3 --apply --full
-
---apply 才会写游戏目录。成功后会把 config.ini 的 game_version 改成新版本，并先备份为 config.ini.bak。
-
-## 仅下载资源（不安装）
-
-- 已安装游戏：预下载官方下一版本的增量资源，不自动选择预下载版本进行正式更新。
-- 未安装游戏：同一个预下载入口获取整包，优先官方预下载分支，没有时缓存当前正式版；界面明确标注来源，不把正式版冒充下一版本。
-- 整包覆盖官方清单中的本体及全部资源分类，不生成运行元数据、不创建游戏安装目录、不登记路径或版本。首次安装是否受支持与资源缓存分开判断。
-- 整包缓存位于 `chunks/<游戏>/<版本>/<区域>/full/`，保留断点续传、校验、自动打包、已下载状态及后台交互。安装引擎直接读取此目录中的包和旧分片，按确认计划的 URL、大小和 MD5 逐项验证，缺失或损坏时才走续传下载；不展开整包副本，不修改源缓存。
-- 首次安装暂不支持的游戏在下载卡片和下载确认前明确警告：下载完成不会解锁安装，不能将资源缓存视作已安装或可启动。星布谷地国服 1.0.0 已接入官方整包安装；不猜测生成语音记录，首次运行仍可能需要游戏内更新，启动兼容性未实测。
-- CLI 预检：`python3 update.py --game hyg --predownload`；加 `--apply` 才真正下载资源。GUI 使用紫色「版本预下载」卡片，无需选择空目录。
-
-## 从预下载资源安装
-
-星布谷地国服 1.0.0 和原神国服已验证版本可在详情页下方选择安装文件夹：主按钮选择父文件夹，安装到其下的官方命名子文件夹（星布谷地为 `PetitPlanet Game`，原神为 `Genshin Impact Game`）；“选择空目录”直接使用所选文件夹。两种入口均为文件夹选择器，选择后只预览版本与空间、不立即创建目录，两次确认后安装。已下载时显示“选择位置并从缓存安装”；资源包及旧分片会直接复用，缺失或损坏才补下。已有文件不会被覆盖，校验和路径登记成功后才显示完成；失败可显式重试。游戏内热更新与首次启动兼容性不在离线安装验证范围内。
-
-默认安装子目录名取自官方 `getGameConfigs` 的 `installation_dir`：星布谷地 `PetitPlanet Game`、原神 `Genshin Impact Game`、星铁 `Star Rail Game`、绝区零 `ZenlessZoneZero Game`、崩坏3 `Honkai Impact 3rd Game`。命名调整不扩展首次安装支持范围，不重命名已有目录、不修改旧确认计划；需要新默认名称时重新选择父文件夹生成预览。
-
-## 注意
-
-- 默认不更新 pkg_version / .version，只更新游戏文件与 config.ini。
-- 若出现官方 game ID，会被日志脱敏，不会打印。
-- HoyoDown 源码在 HoyoDown/，已打补丁使增量更新请求带 tag=旧版本。
-- 二进制 hoyodown 已构建好；改 Go 源码后需重新 go build -o ../hoyodown ./cmd/hoyodown。
+官方元数据快照保存在 `updater-core/tests/fixtures/hyg-cn-1.0.0/`，不含游戏资源分片。旧 HoyoDown 后端的 MIT 许可声明保存在 `licenses/HoyoDown-MIT.txt`；`docs/maestro-archive/` 仅是历史归档，不是当前运行或构建指南。

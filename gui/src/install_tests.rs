@@ -1,29 +1,5 @@
 use super::*;
 #[test]
-fn install_prompts_choose_only_one_folder_never_save_a_file() {
-    for empty in [false, true] {
-        let options = install_directory_options(empty);
-        assert!(!options.files);
-        assert!(options.directories);
-        assert!(!options.multiple);
-        assert!(options.prompt.is_some());
-    }
-}
-#[test]
-fn install_parent_and_empty_directory_targets_are_distinct_and_read_only() {
-    let parent = std::env::temp_dir().join(format!("hoyo-directory-prompt-test-{}", std::process::id()));
-    assert!(!parent.exists());
-    for (code,name) in [("hyg","PetitPlanet Game"),("hk4e","Genshin Impact Game"),("hkrpg","Star Rail Game"),("nap","ZenlessZoneZero Game"),("bh3","Honkai Impact 3rd Game")] {
-        assert_eq!(official_install_directory(code),Some(name));
-        assert_eq!(install_directory_target(parent.clone(), false, code).unwrap(), parent.join(name));
-        assert_eq!(install_directory_target(parent.clone(), true, code).unwrap(), parent);
-    }
-    for code in ["", "unknown", "../bad", "/absolute", "a/b", "a\\b"] {
-        assert!(install_directory_target(parent.clone(), false, code).is_err());
-    }
-    assert!(!parent.exists(), "choosing a folder must not create a target");
-}
-#[test]
 fn hyg_supported_install_allows_target_selection_and_background_navigation() {
     let mut v = view();
     v.games[0].install_support = Some(serde_json::from_value(serde_json::json!({
@@ -44,6 +20,10 @@ fn hyg_supported_install_allows_target_selection_and_background_navigation() {
 fn view() -> Updater {
     Updater {
         root: PathBuf::new(),
+        exit_confirming: false,
+        exit_requested: false,
+        theme: theme::Theme::default(),
+        appearance: appearance::Appearance::default(),
         selected: 0,
         page_key: "a".into(),
         games: ["a", "b"]
@@ -79,8 +59,14 @@ fn install_preview_owner_and_all_content_summary() {
     .unwrap();
     v.reduce_install(Operation::InstallPreview, e);
     assert_eq!(v.install_state.as_deref(), Some("planned"));
-    assert!(v.can_start(Operation::InstallApply), "a successful backend preview must allow confirmation");
-    assert!(v.install_confirming.is_none(), "preview must not auto-confirm");
+    assert!(
+        v.can_start(Operation::InstallApply),
+        "a successful backend preview must allow confirmation"
+    );
+    assert!(
+        v.install_confirming.is_none(),
+        "preview must not auto-confirm"
+    );
     assert!(!v.busy, "preview must not start installation");
     let text = v.install_plan.as_ref().unwrap().summary();
     for item in [
@@ -112,9 +98,20 @@ fn confirmation_accepts_planned_state_but_rejects_install_in_progress_or_done() 
         v.install_state = state.map(str::to_owned);
         assert!(v.can_start(Operation::InstallApply));
     }
-    for state in ["downloading", "verifying", "verified", "publishing", "published_unregistered", "registered", "unknown"] {
+    for state in [
+        "downloading",
+        "verifying",
+        "verified",
+        "publishing",
+        "published_unregistered",
+        "registered",
+        "unknown",
+    ] {
         v.install_state = Some(state.into());
-        assert!(!v.can_start(Operation::InstallApply), "{state} must not be a fresh install confirmation");
+        assert!(
+            !v.can_start(Operation::InstallApply),
+            "{state} must not be a fresh install confirmation"
+        );
     }
     v.install_state = Some("planned".into());
     v.install_reading = true;
@@ -188,14 +185,34 @@ fn install_apply_registered_only_and_receipt_identity() {
     let stale = serde_json::from_value(serde_json::json!({
         "type": "availability",
         "release": {"available": true, "version": "old", "title": "未安装", "reason": ""}
-    })).unwrap();
+    }))
+    .unwrap();
     v.reduce_install(Operation::InstallRetry, e);
     assert!(!v.query_current());
     v.accept_availability(stale);
-    assert!(v.release.is_none(), "pre-install response must not overwrite registered state");
+    assert!(
+        v.release.is_none(),
+        "pre-install response must not overwrite registered state"
+    );
     assert_eq!(v.games[0].version.as_deref(), Some("1.2"));
     assert_eq!(v.games[0].dir.as_deref(), Some("/fixture/new"));
     assert!(v.games[1].version.is_none());
+    // Reopening an old successful install receipt must not replace later state.
+    v.games[0].version = Some("2.0".into());
+    v.games[0].dir = Some("/fixture/moved".into());
+    v.release = Some(Availability {
+        title: "已是最新".into(),
+        ..Default::default()
+    });
+    v.begin_query();
+    v.reduce_install(
+        Operation::InstallStatus,
+        event("install_state", Some("registered"), Some(true)),
+    );
+    assert_eq!(v.games[0].version.as_deref(), Some("2.0"));
+    assert_eq!(v.games[0].dir.as_deref(), Some("/fixture/moved"));
+    assert_eq!(v.release.as_ref().unwrap().title, "已是最新");
+    assert!(v.query_current());
 }
 #[test]
 fn install_recovery_missing_duplicate_wrong_owner_and_incomplete_terminals_fail() {
@@ -245,70 +262,4 @@ fn install_recovery_status_hydrates_without_auto_execution() {
     assert!(!v.busy);
     assert!(v.can_start(Operation::InstallRetry));
     assert!(v.games[0].error.is_some());
-}
-
-#[test]
-fn install_recovery_runner_rejects_nonzero_missing_and_malformed_terminal() {
-    let root = std::env::temp_dir().join(format!("hoyo-install-ui-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    for script in [
-        "print('{\"type\":\"install_result\",\"code\":\"a\",\"plan_id\":\"id\",\"plan_digest\":\"digest\",\"ok\":true,\"state\":\"registered\"}'); raise SystemExit(1)",
-        "print('not json')",
-        "pass",
-    ] {
-        std::fs::write(root.join("gui_bridge.py"), script).unwrap();
-        assert!(
-            bridge_arguments(
-                root.clone(),
-                Operation::InstallRetry,
-                Some("a".into()),
-                Arc::new(Mutex::new(None)),
-                vec!["id".into(), "digest".into()]
-            )
-            .is_err()
-        );
-    }
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn install_recovery_nonzero_typed_failures_preserve_precise_state_and_reason() {
-    let root = std::env::temp_dir().join(format!("hoyo-install-errors-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    for operation in [Operation::InstallRetry, Operation::InstallPreview] {
-        let mut terminal = serde_json::json!({"type":"install_result","code":"a","plan_id":"id","plan_digest":"digest","ok":false,"state":"published_unregistered","retry_action":"register","error_code":"registration_failed","user_message":"precise fixture reason"});
-        if operation == Operation::InstallPreview {
-            terminal["type"] = "install_unavailable".into();
-            terminal["error_code"] = "unsupported_complete_content".into();
-        }
-        std::fs::write(
-            root.join("gui_bridge.py"),
-            format!("print({:?}); raise SystemExit(1)", terminal.to_string()),
-        )
-        .unwrap();
-        let events = bridge_arguments(
-            root.clone(),
-            operation,
-            Some("a".into()),
-            Arc::new(Mutex::new(None)),
-            vec![],
-        )
-        .unwrap();
-        let mut v = view();
-        v.install_plan = InstallPlan::from_event(&event("install_plan", None, None));
-        let terminal = install_terminal(operation, "a", v.install_plan.as_ref(), events).unwrap();
-        v.reduce_install(operation, terminal);
-        assert!(v.status.contains("precise fixture reason"));
-        assert!(v.games[0].version.is_none());
-        if operation == Operation::InstallRetry {
-            assert!(v.status.contains("尚未登记"));
-            assert_eq!(v.install_retry.as_deref(), Some("register"));
-        } else {
-            // Typed diagnostic code must not leak into user-facing text.
-            assert!(!v.status.contains("unsupported_complete_content"));
-            assert!(v.status.contains("precise fixture reason"));
-            assert!(v.install_plan.is_none());
-        }
-    }
-    std::fs::remove_dir_all(root).unwrap();
 }

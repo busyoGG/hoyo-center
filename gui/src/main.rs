@@ -3,75 +3,28 @@ use gpui::{
     rgb, size,
 };
 use gpui::{ObjectFit, StyledImage, img};
-use serde::Deserialize;
+mod appearance;
 mod artwork;
 mod banner;
 #[cfg(test)]
 mod install_tests;
+mod lifecycle;
 #[cfg(test)]
 mod progress_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]
 mod task_state_tests;
+mod theme;
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader},
     ops::{Deref, DerefMut},
     path::PathBuf,
-    process::{Command, Stdio},
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Deserialize)]
-struct Game {
-    code: String,
-    name: String,
-    version: Option<String>,
-    error: Option<String>,
-    #[serde(default)]
-    dir: Option<String>,
-    #[serde(default)]
-    install_support: Option<Availability>,
-}
-#[derive(Clone, Deserialize)]
-struct Availability {
-    available: bool,
-    version: Option<String>,
-    title: String,
-    reason: String,
-}
-#[derive(Clone, Deserialize)]
-struct Event {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(default)]
-    games: Vec<Game>,
-    user_message: Option<String>,
-    ok: Option<bool>,
-    release: Option<Availability>,
-    predownload: Option<Availability>,
-    cache_pending: Option<bool>,
-    phase: Option<String>,
-    completed: Option<u64>,
-    total: Option<u64>,
-    unit: Option<String>,
-    speed_bps: Option<f64>,
-    reused_bytes: Option<u64>,
-    code: Option<String>,
-    plan_id: Option<String>,
-    plan_digest: Option<String>,
-    version: Option<String>,
-    target: Option<String>,
-    categories: Option<serde_json::Value>,
-    space_by_fs: Option<serde_json::Value>,
-    state: Option<String>,
-    /// Typed diagnostic from the bridge; kept for logs/tests, never shown as user text.
-    #[allow(dead_code)]
-    error_code: Option<String>,
-    retry_action: Option<String>,
-}
+use updater_core::{Availability, Event, Game};
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Operation {
     List,
@@ -85,26 +38,15 @@ enum Operation {
     InstallApply,
     InstallStatus,
     InstallRetry,
-}
-impl Operation {
-    fn argument(self) -> &'static str {
-        match self {
-            Self::List => "list",
-            Self::Availability => "availability",
-            Self::Check => "check",
-            Self::Apply => "apply",
-            Self::Precheck => "precheck",
-            Self::Predownload => "predownload",
-            Self::SetPath => "set-path",
-            Self::InstallPreview => "install-preview",
-            Self::InstallApply => "install-apply",
-            Self::InstallStatus => "install-status",
-            Self::InstallRetry => "install-retry",
-        }
-    }
+    RepairCheck,
+    RepairApply,
 }
 struct Updater {
     root: PathBuf,
+    exit_confirming: bool,
+    exit_requested: bool,
+    theme: theme::Theme,
+    appearance: appearance::Appearance,
     games: Vec<Game>,
     selected: usize,
     page_key: String,
@@ -112,6 +54,9 @@ struct Updater {
 }
 #[derive(Default)]
 struct PageState {
+    repair_ready: bool,
+    repair_summary: Option<String>,
+    completion_notice: Option<String>,
     install_reading: bool,
     install_epoch: u64,
     install_plan: Option<InstallPlan>,
@@ -156,12 +101,13 @@ struct Progress {
     reused_bytes: u64,
     received: Instant,
     activity: Option<String>,
+    activity_progress: Option<Box<Progress>>,
 }
 impl Progress {
     fn from_event(event: Event) -> Option<Self> {
         let (phase, completed, total, unit) =
             (event.phase?, event.completed?, event.total?, event.unit?);
-        if !["prepare", "download", "verify", "install"].contains(&phase.as_str())
+        if !["prepare", "download", "verify", "install", "repair"].contains(&phase.as_str())
             || !["bytes", "chunks"].contains(&unit.as_str())
             || (total > 0 && completed > total)
         {
@@ -181,7 +127,11 @@ impl Progress {
             reused_bytes,
             received: Instant::now(),
             activity: None,
+            activity_progress: None,
         })
+    }
+    fn visible_stage(&self) -> &Self {
+        self.activity_progress.as_deref().unwrap_or(self)
     }
     fn fraction(&self) -> f32 {
         if self.total == 0 || self.unit != "bytes" {
@@ -204,7 +154,8 @@ impl Progress {
         let phase = match self.phase.as_str() {
             "download" => "正在下载",
             "verify" => "正在校验资源",
-            "install" => "正在下载并安装",
+            "install" => "正在安装更新",
+            "repair" => "正在修复游戏文件",
             _ => "正在准备资源",
         };
         if self.unit != "bytes" {
@@ -243,11 +194,11 @@ impl Progress {
 }
 /// Vertical gradient from the page background at `from` alpha to `to` alpha, used to dissolve
 /// artwork into the page instead of cutting it off.
-fn fade(from: u32, to: u32) -> gpui::Background {
+fn fade(background: u32, from: u32, to: u32) -> gpui::Background {
     gpui::linear_gradient(
         180.,
-        gpui::linear_color_stop(gpui::rgba((0x0c1220 << 8) | from), 0.),
-        gpui::linear_color_stop(gpui::rgba((0x0c1220 << 8) | to), 1.),
+        gpui::linear_color_stop(gpui::rgba((background << 8) | from), 0.),
+        gpui::linear_color_stop(gpui::rgba((background << 8) | to), 1.),
     )
 }
 fn install_category_label(field: &str) -> String {
@@ -273,23 +224,37 @@ fn format_bytes(value: f64) -> String {
     format!("{value:.1} {unit}")
 }
 fn merge_progress(current: &mut Option<Progress>, next: Progress) {
-    if next.phase != "download" {
-        if let Some(previous) = current.as_mut().filter(|p| p.phase == "download") {
-            previous.activity = Some(next.phase);
+    if let Some(previous) = current.as_mut() {
+        if next.phase == "download" && next.total > 0 && next.completed == next.total {
+            if previous.phase == "install"
+                || previous.phase == "verify"
+                || previous.phase == "repair"
+            {
+                return;
+            }
+            if let Some(stage) = previous.activity_progress.take() {
+                *current = Some(*stage);
+                return;
+            }
+        }
+        if previous.phase == "download"
+            && next.phase != "download"
+            && (previous.total == 0 || previous.completed < previous.total)
+        {
+            previous.activity = Some(next.phase.clone());
+            previous.activity_progress = Some(Box::new(next));
             return;
         }
     }
     *current = Some(next);
 }
-#[cfg(test)]
-fn bridge(
-    root: PathBuf,
-    operation: Operation,
-    code: Option<String>,
-    progress: Arc<Mutex<Option<Progress>>>,
-) -> Result<Vec<Event>, String> {
-    bridge_with_path(root, operation, code, progress, None)
+// The runner is an in-process Rust service; windows never own backend tasks.
+struct Services {
+    runtime: tokio::runtime::Runtime,
+    engine: Arc<updater_core::Engine>,
+    desktop: updater_core::desktop::Desktop,
 }
+static SERVICES: std::sync::OnceLock<Services> = std::sync::OnceLock::new();
 fn bridge_with_path(
     root: PathBuf,
     operation: Operation,
@@ -315,118 +280,126 @@ fn bridge_arguments(
     bridge_arguments_stream(root, operation, code, progress, arguments, None, None)
 }
 fn bridge_arguments_stream(
-    root: PathBuf,
+    _root: PathBuf,
     operation: Operation,
     code: Option<String>,
     progress: Arc<Mutex<Option<Progress>>>,
     arguments: Vec<std::ffi::OsString>,
     availability: Option<mpsc::Sender<Event>>,
-    timeout_override: Option<Duration>,
+    _timeout_override: Option<Duration>,
 ) -> Result<Vec<Event>, String> {
-    let query_timeout = timeout_override.or_else(|| match operation {
-        Operation::Availability => Some(Duration::from_secs(630)),
-        Operation::List | Operation::Check | Operation::Precheck => Some(Duration::from_secs(45)),
-        _ => None, // Never interrupt downloads or installation based on a query timeout.
-    });
-    #[cfg(unix)]
-    use std::os::unix::process::CommandExt;
-    let install = matches!(
-        operation,
-        Operation::InstallPreview
-            | Operation::InstallStatus
-            | Operation::InstallApply
-            | Operation::InstallRetry
-    );
-    let mut command = Command::new("python3");
-    command
-        .arg("-u")
-        .arg(root.join("gui_bridge.py"))
-        .arg(operation.argument())
-        .current_dir(&root);
-    if let Some(code) = code {
-        command.arg(code);
-    }
-    command.args(arguments);
-    #[cfg(unix)]
-    if query_timeout.is_some() { command.process_group(0); }
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .stdin(Stdio::null())
-        .spawn()
-        .map_err(|_| "无法启动更新服务，请确认 Python 已安装。".to_string())?;
-    let mut events = Vec::new();
-    let mut invalid = false;
-    let stdout = child.stdout.take().expect("piped stdout");
-    let (lines_sender, lines_receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            if lines_sender.send(line).is_err() { break; }
-        }
-    });
-    let deadline = query_timeout.map(|duration| Instant::now() + duration);
-    loop {
-        let line = if let Some(deadline) = deadline {
-            match lines_receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok(line) => line,
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    #[cfg(unix)]
-                    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("检查超时，已结束本次查询。请重新检查；已下载缓存不受影响。".into());
-                }
-            }
-        } else {
-            match lines_receiver.recv() { Ok(line) => line, Err(_) => break }
-        };
-        match line
-            .ok()
-            .and_then(|line| serde_json::from_str::<Event>(&line).ok())
-        {
-            Some(event) if event.kind == "progress" => {
-                if let Some(value) = Progress::from_event(event) {
-                    merge_progress(&mut progress.lock().expect("progress lock"), value);
-                }
-            }
-            Some(event) => {
-                if event.kind == "availability" {
-                    if let Some(sender) = &availability { let _ = sender.send(event.clone()); }
-                }
-                events.push(event);
-            },
-            None => invalid = true,
-        }
-    }
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|_| "无法获取任务结果，请重试。".to_string())? {
-            break status;
-        }
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            #[cfg(unix)]
-            unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("检查超时，已结束本次查询。请重新检查；已下载缓存不受影响。".into());
-        }
-        std::thread::sleep(Duration::from_millis(10));
+    let services = SERVICES.get().ok_or("Rust 后台服务尚未启动")?;
+    let op = match operation {
+        Operation::List => updater_core::Operation::List,
+        Operation::Availability => updater_core::Operation::Availability,
+        Operation::Check => updater_core::Operation::Check,
+        Operation::Apply => updater_core::Operation::Apply,
+        Operation::Precheck => updater_core::Operation::Precheck,
+        Operation::Predownload => updater_core::Operation::Predownload,
+        Operation::SetPath => updater_core::Operation::SetPath,
+        Operation::InstallPreview => updater_core::Operation::InstallPreview,
+        Operation::InstallApply => updater_core::Operation::InstallApply,
+        Operation::InstallStatus => updater_core::Operation::InstallStatus,
+        Operation::InstallRetry => updater_core::Operation::InstallRetry,
+        Operation::RepairCheck => updater_core::Operation::RepairCheck,
+        Operation::RepairApply => updater_core::Operation::RepairApply,
     };
-    let typed_install_failure = events.len() == 1
-        && events[0].ok == Some(false)
-        && match operation {
-            Operation::InstallPreview => events[0].kind == "install_unavailable",
-            Operation::InstallStatus => events[0].kind == "install_state",
-            Operation::InstallApply | Operation::InstallRetry => events[0].kind == "install_result",
-            _ => false,
+    let mut command = updater_core::Command::new(op, code.clone());
+    if matches!(operation, Operation::SetPath | Operation::InstallPreview) {
+        command.path = arguments.first().map(PathBuf::from);
+    }
+    if matches!(operation, Operation::InstallApply | Operation::InstallRetry) {
+        command.plan_id = arguments.first().map(|s| s.to_string_lossy().into_owned());
+        command.plan_digest = arguments.get(1).map(|s| s.to_string_lossy().into_owned());
+    }
+    let desktop = services.desktop.clone();
+    let name = code.clone().unwrap_or_default();
+    let sink: updater_core::Sink = Arc::new(move |event| {
+        if event.kind == "progress" {
+            if let Some(value) = Progress::from_event(event.clone()) {
+                merge_progress(&mut progress.lock().expect("progress lock"), value);
+            }
+            if op.writes() {
+                *desktop.status.lock().unwrap() = format!(
+                    "{} · {} · {:.1}%",
+                    updater_core::config::info(&name)
+                        .map(|i| i.0)
+                        .unwrap_or(&name),
+                    match event.phase.as_deref() {
+                        Some("install") => "安装",
+                        Some("verify") => "校验",
+                        Some("repair") => "修复",
+                        _ => "下载",
+                    },
+                    event.completed.unwrap_or(0) as f64 / event.total.unwrap_or(1).max(1) as f64
+                        * 100.
+                );
+            }
+        } else if event.kind == "availability"
+            && let Some(tx) = &availability
+        {
+            let _ = tx.send(event);
+        }
+    });
+    let result = services
+        .runtime
+        .block_on(services.engine.execute(command, sink));
+    if op.writes() || op == updater_core::Operation::RepairCheck {
+        let message = match &result {
+            Ok(events) => events
+                .last()
+                .and_then(|e| e.user_message.clone())
+                .unwrap_or("任务已结束".into()),
+            Err(_) => "任务未完成，请打开应用查看并重试；已下载资源已保留".into(),
         };
-    if invalid || (install && !status.success() && !typed_install_failure) {
-        return Err("更新服务响应异常，请重试。".into());
+        *services.desktop.status.lock().unwrap() =
+            format!("{} · {message}", code.as_deref().unwrap_or(""));
+        if result.is_err() {
+            let event = updater_core::Event {
+                kind: "result".into(),
+                ok: Some(false),
+                user_message: Some(message.clone()),
+                ..Default::default()
+            };
+            let _ = updater_core::filesystem::atomic_json(
+                &services
+                    .engine
+                    .config
+                    .work
+                    .join("task-results")
+                    .join(format!("{}.json", code.as_deref().unwrap_or("unknown"))),
+                &serde_json::to_value(event).unwrap(),
+            );
+        }
+        let desktop = services.desktop.clone();
+        let code = code.clone().unwrap_or_default();
+        services.runtime.spawn(async move {
+            if let Err(error) = desktop.notify(&code, &message).await {
+                eprintln!("系统通知不可用: {error}");
+            }
+        });
     }
-    if events.is_empty() || (!status.success() && !events.iter().any(|e| e.ok == Some(false))) {
-        return Err("更新服务暂时不可用，请检查安装位置与网络后重试。".into());
-    }
-    Ok(events)
+    result.map_err(|error| {
+        let detail = format!("{error:#}");
+        let log = services.engine.config.work.join("logs/rust-backend.log");
+        if let Some(parent) = log.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(log)
+        {
+            let _ = writeln!(f, "{:?}: {detail}", operation);
+        }
+        let first = error.to_string();
+        if first.chars().any(|c| ('一'..='鿿').contains(&c)) {
+            first.split(':').next().unwrap_or(&first).to_owned()
+        } else {
+            "暂时无法完成操作，请检查安装位置和网络后重试；详细原因已保存到日志。".into()
+        }
+    })
 }
 #[derive(Clone)]
 struct InstallPlan {
@@ -489,9 +462,8 @@ impl InstallPlan {
         };
         let space = match self.space.as_array().and_then(|items| items.first()) {
             Some(fs) => {
-                let read = |key: &str| {
-                    format_bytes(fs.get(key).and_then(|v| v.as_f64()).unwrap_or(0.))
-                };
+                let read =
+                    |key: &str| format_bytes(fs.get(key).and_then(|v| v.as_f64()).unwrap_or(0.));
                 format!(
                     "网络 {} · 安装 {} · 缓存 {} · 额外峰值 {} · 可用 {}",
                     read("network_bytes"),
@@ -509,7 +481,7 @@ impl InstallPlan {
         )
     }
 }
-// Exit status is checked by the runner. Exactly one typed, identity-bound terminal is required.
+// Exactly one typed, identity-bound terminal is required.
 fn install_terminal(
     operation: Operation,
     owner: &str,
@@ -545,15 +517,6 @@ fn install_terminal(
     }
     Ok(event)
 }
-fn install_directory_options(empty: bool) -> gpui::PathPromptOptions {
-    gpui::PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(if empty { "选择用于安装的空文件夹" } else { "选择安装位置的父文件夹" }.into()),
-    }
-}
-
 // Official getGameConfigs launch_configs[].installation_dir (CN snapshot).
 // Do not derive folder names from internal game codes or localized display names.
 fn official_install_directory(code: &str) -> Option<&'static str> {
@@ -567,49 +530,15 @@ fn official_install_directory(code: &str) -> Option<&'static str> {
     }
 }
 
-// Only compute a new preview target; never rename existing installs or mutate
-// previously confirmed plans. The explicit empty-folder action preserves choice.
-fn install_directory_target(directory: PathBuf, empty: bool, code: &str) -> Result<PathBuf, &'static str> {
-    if empty { return Ok(directory); }
-    let name = official_install_directory(code).ok_or("尚未获取此游戏的官方安装文件夹名称，请选择空目录。");
-    name.map(|name| directory.join(name))
-}
-
 impl Updater {
-    fn install_capability(&self) -> Option<&Availability> {
-        self.games.iter().find(|g| g.code == self.page_key).and_then(|g| g.install_support.as_ref())
+    fn color(&self, dark: u32) -> gpui::Rgba {
+        rgb(self.theme.color(dark))
     }
-    fn choose_install_target(&mut self, empty: bool, cx: &mut Context<Self>) {
-        if !self.can_start(Operation::InstallPreview) {
-            return;
-        }
-        let owner = self.page_key.clone();
-        self.install_plan = None;
-        self.install_confirming = None;
-        self.install_retry = None;
-        self.picking_path = true;
-        let prompt = cx.prompt_for_paths(install_directory_options(empty));
-        cx.spawn(async move |this, cx| {
-            let result = prompt.await.map(|result| {
-                result.map(|paths| paths.and_then(|paths| paths.into_iter().next()))
-            });
-            let _ = this.update(cx, |this, cx| {
-                this.with_page(&owner, |this| {
-                    this.picking_path = false;
-                    match result {
-                        Ok(Ok(Some(path))) => match install_directory_target(path, empty, &owner) {
-                            Ok(target) => this.start_install(Operation::InstallPreview, Some(target), cx),
-                            Err(message) => this.status = message.into(),
-                        },
-                        Ok(Ok(None)) => {}
-                        _ => this.status = "无法选择新安装位置，请检查桌面文件选择服务。".into(),
-                    }
-                });
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+    fn install_capability(&self) -> Option<&Availability> {
+        self.games
+            .iter()
+            .find(|g| g.code == self.page_key)
+            .and_then(|g| g.install_support.as_ref())
     }
     fn reduce_install(&mut self, operation: Operation, event: Event) {
         self.status = event
@@ -633,15 +562,22 @@ impl Updater {
         if event.state.as_deref() == Some("published_unregistered") {
             self.status = format!("已发布，尚未登记（不是安装成功）。{}", self.status);
         }
-        if event.ok == Some(true) && event.state.as_deref() == Some("registered") {
-            if let Some(plan) = self.install_plan.clone().filter(|p| p.matches(&event)) {
-                if let Some(game) = self.games.iter_mut().find(|g| g.code == plan.code) {
-                    game.version = Some(plan.version);
-                    game.dir = Some(plan.target);
-                    game.error = None;
-                }
-                self.install_retry = None;
-                self.install_plan = None;
+        if event.ok == Some(true)
+            && event.state.as_deref() == Some("registered")
+            && let Some(plan) = self.install_plan.clone().filter(|p| p.matches(&event))
+        {
+            let installed = matches!(operation, Operation::InstallApply | Operation::InstallRetry);
+            if installed && let Some(game) = self.games.iter_mut().find(|g| g.code == plan.code) {
+                game.version = Some(plan.version);
+                game.dir = Some(plan.target);
+                game.error = None;
+            }
+            self.install_retry = None;
+            self.install_plan = None;
+            if installed {
+                self.repair_ready = false;
+                self.repair_summary = None;
+                self.mark_completed("安装完成 · 可以启动游戏（首次启动可能需要游戏内更新）");
                 self.invalidate_availability();
                 self.release = None;
                 self.predownload = None;
@@ -680,6 +616,7 @@ impl Updater {
         self.install_confirming = None;
         if writing {
             self.busy = true;
+            self.completion_notice = None;
             self.active = Some(operation);
             self.progress = None;
         } else {
@@ -720,8 +657,8 @@ impl Updater {
             let result = loop {
                 gpui::Timer::after(Duration::from_millis(100)).await;
                 let latest = progress.lock().expect("progress lock").clone();
-                if writing {
-                    if this
+                if writing
+                    && this
                         .update(cx, |this, cx| {
                             this.with_page(&owner, |this| {
                                 if this.install_epoch == epoch {
@@ -731,9 +668,8 @@ impl Updater {
                             cx.notify();
                         })
                         .is_err()
-                    {
-                        return;
-                    }
+                {
+                    return;
                 }
                 match receiver.try_recv() {
                     Ok(result) => break result,
@@ -751,6 +687,7 @@ impl Updater {
                         if let Some(p) = &mut this.progress {
                             p.speed_bps = 0.;
                         }
+                        this.active = None;
                     } else {
                         this.install_reading = false;
                     }
@@ -760,7 +697,7 @@ impl Updater {
                             if this.install_state.as_deref() == Some("registered") {
                                 this.start(Operation::Availability, cx);
                             }
-                        },
+                        }
                         Err(error) => {
                             this.status = error;
                             this.install_retry = None;
@@ -773,22 +710,36 @@ impl Updater {
         .detach();
         cx.notify();
     }
+    fn repair_card(&self, cx: &Context<Self>) -> impl IntoElement {
+        div().p_5().rounded(px(20.)).bg(self.color(0x162234)).flex().flex_col().gap_3()
+            .child(div().text_lg().child("修复游戏"))
+            .child(div().text_sm().child("检查当前已安装版本；仅修复缺失或损坏的官方文件，不升级游戏，不删除截图、配置等额外文件。请先退出游戏。"))
+            .child(self.button("repair-check", "检查游戏文件", self.can_start(Operation::RepairCheck), 0x79e2cf)
+                .on_click(cx.listener(|this, _, _, cx| this.start(Operation::RepairCheck, cx))))
+            .when_some(self.repair_summary.as_ref(), |el, summary| el.child(div().text_sm().child(summary.clone())))
+            .when(self.repair_ready, |el| el.child(self.button("repair-prepare", "准备修复…", self.can_start(Operation::RepairApply), 0x79e2cf)
+                .on_click(cx.listener(|this, _, _, cx| { this.confirming = Some(Operation::RepairApply); cx.notify(); }))))
+            .when(self.confirming == Some(Operation::RepairApply), |el| el
+                .child("确认按上方检查结果修复？优先使用缓存，仅补下载缺失资源；不会修改游戏版本。请先退出游戏。")
+                .child(div().flex().gap_3()
+                    .child(self.button("repair-confirm", "确认修复", self.can_start(Operation::RepairApply), 0x79e2cf)
+                        .on_click(cx.listener(|this, _, _, cx| this.start(Operation::RepairApply, cx))))
+                    .child(self.button("repair-cancel", "取消", !self.busy, 0xa7b5c8)
+                        .on_click(cx.listener(|this, _, _, cx| { this.confirming = None; cx.notify(); })))))
+    }
     fn install_card(&self, cx: &Context<Self>) -> impl IntoElement {
         let apply = self.can_start(Operation::InstallApply);
         let retry = self.can_start(Operation::InstallRetry);
-        let downloaded = self.predownload.as_ref().is_some_and(|p| p.title == "已下载");
         let folder_hint = official_install_directory(&self.page_key)
-            .map(|name| format!("主按钮选择父文件夹，安装到其下的“{name}”官方命名子文件夹。"))
-            .unwrap_or_else(|| "官方文件夹名称未获取，请使用‘选择空目录’。".into());
-        div().p_5().rounded_lg().bg(rgb(0x172e34)).flex().flex_col().gap_3()
+            .map(|name| format!("未检测到游戏时，所选位置作为父目录，安装到其下的“{name}”。"))
+            .unwrap_or_else(|| "请选择已有游戏目录或新安装的父目录。".into());
+        div().p_5().rounded(px(20.)).bg(self.color(0x172e34)).flex().flex_col().gap_3()
             .child(div().text_lg().child("全新安装 / 恢复安装"))
-            .child(div().text_sm().child(format!("{folder_hint}‘选择空目录’直接使用所选文件夹。只预览、不立即创建，确认后才安装，并复用预下载缓存。完整校验与路径登记成功才算安装完成。")))
+            .child(div().text_sm().child(format!("{folder_hint}检测到现有游戏则直接接入；新安装只生成预览，不立即创建目录或下载，确认后复用缓存安装。")))
             .when_some(self.install_capability(), |el, support| el.child(div().text_sm().child(format!("{}：{}", support.title, support.reason))))
             .child(div().flex().gap_3()
-                .child(self.button("install-target", if downloaded { "选择位置并从缓存安装" } else { "选择全新安装位置" }, self.can_start(Operation::InstallPreview), 0x79e2cf)
-                    .on_click(cx.listener(|this, _, _, cx| this.choose_install_target(false, cx))))
-                .child(self.button("install-empty", "选择空目录", self.can_start(Operation::InstallPreview), 0xa7b5c8)
-                    .on_click(cx.listener(|this, _, _, cx| this.choose_install_target(true, cx))))
+                .child(self.button("install-target", "选择安装位置", self.can_change_path(), 0x79e2cf)
+                    .on_click(cx.listener(|this, _, _, cx| this.choose_path(cx))))
                 .child(self.button("install-status", "检查安装恢复状态", self.can_start(Operation::InstallStatus), 0xa7b5c8)
                     .on_click(cx.listener(|this, _, _, cx| this.start_install(Operation::InstallStatus, None, cx)))))
             .when_some(self.install_plan.as_ref(), |el, plan| el
@@ -828,6 +779,8 @@ impl Updater {
                         Operation::Apply
                             | Operation::Predownload
                             | Operation::SetPath
+                            | Operation::RepairCheck
+                            | Operation::RepairApply
                             | Operation::InstallApply
                             | Operation::InstallRetry
                     )
@@ -848,7 +801,6 @@ impl Updater {
                 )
         }) && !self.install_reading
             && !self.busy
-            && !self.querying
             && !self
                 .pages
                 .values()
@@ -864,11 +816,15 @@ impl Updater {
         *existing = game;
         self.release = None;
         self.predownload = None;
+        self.repair_ready = false;
+        self.repair_summary = None;
         self.install_plan = None;
+        self.install_state = None;
         self.install_confirming = None;
         self.install_retry = None;
         self.confirming = None;
         self.progress = None;
+        self.completion_notice = None;
         self.active = None;
         true
     }
@@ -882,7 +838,7 @@ impl Updater {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("选择包含 config.ini 的游戏安装目录".into()),
+            prompt: Some("选择已有游戏文件夹或新安装的父文件夹".into()),
         });
         cx.spawn(async move |this, cx| {
             let result = prompt.await;
@@ -910,7 +866,21 @@ impl Updater {
         cx.notify();
     }
     fn can_start(&self, operation: Operation) -> bool {
-        if operation == Operation::InstallPreview && self.install_capability().is_some_and(|s| !s.available) {
+        if matches!(operation, Operation::RepairCheck | Operation::RepairApply) {
+            return self
+                .games
+                .iter()
+                .find(|g| g.code == self.page_key)
+                .is_some_and(|g| g.dir.is_some() && g.version.is_some() && g.error.is_none())
+                && !self.busy
+                && !self.install_reading
+                && !self.picking_path
+                && !self.writing()
+                && (operation != Operation::RepairApply || self.repair_ready);
+        }
+        if operation == Operation::InstallPreview
+            && self.install_capability().is_some_and(|s| !s.available)
+        {
             return false;
         }
         if matches!(
@@ -946,7 +916,7 @@ impl Updater {
             return false;
         }
         if operation == Operation::SetPath {
-            return self.can_change_path() && !self.writing();
+            return self.can_change_path();
         }
         if self.active == Some(Operation::SetPath) && self.busy {
             return false;
@@ -986,8 +956,10 @@ impl Updater {
         if !self.can_start(operation) {
             return;
         }
-        if matches!(operation, Operation::Apply | Operation::Predownload)
-            && self.confirming != Some(operation)
+        if matches!(
+            operation,
+            Operation::Apply | Operation::Predownload | Operation::RepairApply
+        ) && self.confirming != Some(operation)
         {
             return;
         }
@@ -996,6 +968,14 @@ impl Updater {
         } else {
             Some(self.page_key.clone())
         };
+        if operation == Operation::RepairCheck {
+            self.repair_ready = false;
+            self.repair_summary = None;
+        }
+        if matches!(operation, Operation::Apply | Operation::SetPath) {
+            self.repair_ready = false;
+            self.repair_summary = None;
+        }
         let owner = self.page_key.clone();
         let target_version = self.release.as_ref().and_then(|a| a.version.clone());
         if operation != Operation::List && code.is_none() {
@@ -1005,6 +985,7 @@ impl Updater {
             self.begin_query();
         } else {
             self.busy = true;
+            self.completion_notice = None;
             self.active = Some(operation);
             self.progress = None;
             self.confirming = None;
@@ -1013,15 +994,21 @@ impl Updater {
             self.release = None;
             self.predownload = None;
         }
-        if operation != Operation::Availability || !self.busy {
+        if operation != Operation::Availability
+            || (!self.busy && self.completion_notice.is_none() && self.repair_summary.is_none())
+        {
             self.status = match operation {
                 Operation::List => "正在读取你的游戏…",
                 Operation::Availability => "正在检查正式版本与预下载是否开放…",
                 Operation::Check => "正在准备正式更新，不会修改游戏…",
                 Operation::Precheck => "正在准备预下载，不会修改游戏…",
-                Operation::Apply => "正在后台下载并安装更新，可切换游戏查看其他状态…",
+                Operation::Apply => {
+                    "正在后台安装更新，优先复用预下载缓存；仅补下载缺失资源，可切换游戏…"
+                }
                 Operation::Predownload => "正在预下载，只保存到缓存，不影响当前游戏…",
-                Operation::SetPath => "正在校验并保存安装路径…",
+                Operation::SetPath => "正在识别所选文件夹中的游戏…",
+                Operation::RepairCheck => "正在校验当前版本的游戏文件，不会修改游戏；可切换游戏…",
+                Operation::RepairApply => "正在修复缺失或损坏文件，不升级游戏；可切换游戏…",
                 _ => return,
             }
             .into();
@@ -1041,8 +1028,15 @@ impl Updater {
                 let result = if operation == Operation::SetPath {
                     bridge_with_path(root, operation, code, worker_progress, path)
                 } else {
-                    bridge_arguments_stream(root, operation, code, worker_progress, Vec::new(),
-                        Some(availability_sender), None)
+                    bridge_arguments_stream(
+                        root,
+                        operation,
+                        code,
+                        worker_progress,
+                        Vec::new(),
+                        Some(availability_sender),
+                        None,
+                    )
                 };
                 let _ = sender.send(result);
             })
@@ -1057,9 +1051,8 @@ impl Updater {
                     }).is_err() { return; }
                 }
                 let latest = progress.lock().expect("progress lock").clone();
-                if let Some(latest) = latest {
-                    if this.update(cx, |this, cx| { this.with_page(&owner, |this| { if operation != Operation::Availability { this.progress = Some(latest); } }); cx.notify(); }).is_err() { return; }
-                }
+                if let Some(latest) = latest
+                    && this.update(cx, |this, cx| { this.with_page(&owner, |this| { if operation != Operation::Availability { this.progress = Some(latest); } }); cx.notify(); }).is_err() { return; }
                 match receiver.try_recv() {
                     Ok(result) => break result,
                     Err(mpsc::TryRecvError::Empty) => {},
@@ -1071,6 +1064,7 @@ impl Updater {
                 if operation == Operation::Availability { this.querying = false; }
                 else {
                     this.busy = false;
+                    this.active = None;
                     if let Some(progress) = &mut this.progress { progress.speed_bps = 0.; }
                 }
                 let mut follow = None;
@@ -1090,6 +1084,7 @@ impl Updater {
                         let mut complete = false;
                         for event in events {
                             match event.kind.as_str() {
+                                "completion" => {if let Some(code)=event.code.as_ref(){this.with_page(code,|this|{this.completion_notice=event.user_message.clone();});}}
                                 "games" => {
                                     this.games = event.games;
                                     this.selected = this.games.iter().position(|g| g.code == this.page_key).unwrap_or(0);
@@ -1098,6 +1093,17 @@ impl Updater {
                                     if !this.games.is_empty() { follow = Some(Operation::Availability); }
                                     this.start_install(Operation::InstallStatus, None, cx);
                                     complete = true;
+                                }
+                                "install_target" => {
+                                    complete = true;
+                                    this.invalidate_availability();
+                                    this.install_plan = None;
+                                    this.install_retry = None;
+                                    this.install_state = None;
+                                    this.completion_notice = None;
+                                    if let Some(target) = event.target {
+                                        this.start_install(Operation::InstallPreview, Some(PathBuf::from(target)), cx);
+                                    } else { this.status = "无法识别安装位置，请重新选择。".into(); }
                                 }
                                 "configured" => {
                                     complete = true;
@@ -1114,6 +1120,16 @@ impl Updater {
                                     complete = true;
                                     this.status = event.user_message.unwrap_or("操作未完成，请稍后重试。".into());
                                     if event.ok == Some(true) {
+                                        if operation == Operation::RepairCheck {
+                                            this.repair_ready = event.repair_needed == Some(true);
+                                            this.repair_summary = Some(this.status.clone());
+                                            if !this.repair_ready { let message = this.status.clone(); this.mark_completed(&message); }
+                                        }
+                                        if operation == Operation::RepairApply {
+                                            this.repair_ready = false;
+                                            this.repair_summary = None;
+                                            this.mark_completed("游戏修复完成 · 文件校验通过，可以启动游戏");
+                                        }
                                         if operation == Operation::Check { this.confirming = Some(Operation::Apply); }
                                         if operation == Operation::Precheck { this.confirming = Some(Operation::Predownload); }
                                         if operation == Operation::Apply {
@@ -1122,6 +1138,7 @@ impl Updater {
                                                 release.available = false; release.title = "已下载 · 已是最新".into();
                                                 release.reason = "更新已下载并安装完成，可以直接游玩。".into();
                                             }
+                                            this.mark_completed("更新完成 · 可以启动游戏");
                                             this.invalidate_availability();
                                             follow = Some(Operation::Availability);
                                         }
@@ -1130,6 +1147,7 @@ impl Updater {
                                                 pre.available = false; pre.title = "已下载".into();
                                                 pre.reason = "资源已下载并校验；仅缓存，未安装、未修改游戏版本。".into();
                                             }
+                                            this.mark_completed("预下载完成 · 资源已缓存，尚未安装");
                                             this.invalidate_availability();
                                         }
                                     }
@@ -1142,7 +1160,7 @@ impl Updater {
                 }
                 if operation == Operation::Availability && this.release.is_none() {
                     let unavailable = Availability { available: false, version: None, title: "暂时无法检查".into(),
-                        reason: "未能获取版本信息，请检查网络后重新检查。".into() };
+                        reason: "未能获取版本信息，请检查网络后重新检查。".into(), cache_complete: None };
                     this.release = Some(unavailable.clone());
                     this.predownload = Some(unavailable);
                 }
@@ -1178,15 +1196,38 @@ impl Updater {
     fn invalidate_availability(&mut self) {
         self.availability_epoch = self.availability_epoch.wrapping_add(1);
     }
+    fn update_confirm_label(&self) -> &'static str {
+        match self.release.as_ref().and_then(|a| a.cache_complete) {
+            Some(true) => "确认从缓存安装",
+            Some(false) => "确认下载并安装",
+            None => "确认安装（缓存待核对）",
+        }
+    }
+    fn update_confirm_message(&self) -> &'static str {
+        match self.release.as_ref().and_then(|a| a.cache_complete) {
+            Some(true) => {
+                "资源已缓存。确认从缓存安装更新？安装时仍会校验，损坏资源才补下载。请先退出游戏。"
+            }
+            Some(false) => {
+                "资源未缓存完整。确认补下载缺失资源并安装更新？已有缓存会复用，请先退出游戏。"
+            }
+            None => "缓存状态尚未确认。确认安装更新？会先复用缓存，必要时补下载。请先退出游戏。",
+        }
+    }
+    fn mark_completed(&mut self, message: &str) {
+        self.completion_notice = Some(message.into());
+        self.status = message.into();
+    }
     fn receive_availability(&mut self, event: Event) {
         self.release = event.release;
         self.predownload = event.predownload;
-        if !self.busy {
+        if !self.busy && self.completion_notice.is_none() && self.repair_summary.is_none() {
             self.status = if event.cache_pending == Some(true) {
                 "版本已查到，正在后台核对缓存；大量旧分片将自动打包，可切换游戏。"
             } else {
                 "版本信息已更新，请选择需要的操作。"
-            }.into();
+            }
+            .into();
         }
     }
     fn button(
@@ -1200,10 +1241,18 @@ impl Updater {
             .id(id)
             .px_5()
             .py_3()
-            .rounded_lg()
+            .rounded(px(18.))
             .text_sm()
-            .bg(rgb(if active { color } else { 0x263243 }))
-            .text_color(rgb(if active { 0x0c1724 } else { 0x8996a8 }))
+            .bg(if active {
+                rgb(color)
+            } else {
+                self.color(0x263243)
+            })
+            .text_color(if active {
+                rgb(0x0c1724)
+            } else {
+                self.color(0x8996a8)
+            })
             .when(active, |el| el.cursor_pointer().hover(|s| s.opacity(0.85)))
             .child(label)
     }
@@ -1246,14 +1295,14 @@ impl Updater {
             .flex_1()
             .min_w_0()
             .p_6()
-            .rounded_xl()
-            .bg(rgb(if pre { 0x231e37 } else { 0x172e34 }))
+            .rounded(px(28.))
+            .bg(self.color(if pre { 0x231e37 } else { 0x172e34 }))
             .border_1()
-            .border_color(rgb(if pre { 0x514276 } else { 0x2b615d }))
+            .border_color(self.color(if pre { 0x514276 } else { 0x2b615d }))
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_xs().text_color(rgb(color)).child(if pre {
+            .child(div().text_xs().text_color(self.color(color)).child(if pre {
                 "仅缓存资源 / 不安装"
             } else {
                 "立即体验 / 正式版本"
@@ -1271,7 +1320,7 @@ impl Updater {
             .child(
                 div()
                     .text_lg()
-                    .text_color(rgb(color))
+                    .text_color(self.color(color))
                     .child(title.to_owned()),
             )
             .child(div().text_sm().child(format!(
@@ -1285,23 +1334,32 @@ impl Updater {
                 div()
                     .min_h(px(74.))
                     .text_sm()
-                    .text_color(rgb(0xc0cad9))
+                    .text_color(self.color(0xc0cad9))
                     .child(reason.to_owned()),
             )
-            .child(div().text_xs().text_color(rgb(0x9aabba)).child(if pre {
-                "只存入缓存 · 不安装 · 不改变当前版本"
-            } else {
-                "下载并安装 · 会更新游戏文件与版本"
-            }))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(self.color(0x9aabba))
+                    .child(if pre {
+                        "只存入缓存 · 不安装 · 不改变当前版本"
+                    } else {
+                        "下载并安装 · 会更新游戏文件与版本"
+                    }),
+            )
             .child(
                 self.button(
                     if pre { "predownload" } else { "update" },
                     if title.starts_with("已下载") {
                         "已下载"
+                    } else if !pre
+                        && self.release.as_ref().and_then(|a| a.cache_complete) == Some(true)
+                    {
+                        "准备从缓存安装"
                     } else if pre {
                         "准备预下载"
                     } else {
-                        "准备下载更新"
+                        "准备安装更新"
                     },
                     enabled,
                     color,
@@ -1317,20 +1375,21 @@ impl Updater {
 impl Render for Updater {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let game = self.games.get(self.selected).cloned();
-        div().size_full().flex().bg(rgb(0x0c1220)).text_color(rgb(0xe5edf7)).font_family("Noto Sans CJK SC")
-            .child(div().w(px(220.)).h_full().flex().flex_col().p_5().gap_3().bg(rgb(0x111b2b))
+        div().size_full().relative().flex().bg(self.color(0x1c2a40)).text_color(self.color(0xe5edf7)).font_family("Noto Sans CJK SC")
+            .child(div().w(px(220.)).h_full().flex_shrink_0().flex().flex_col().p_5().gap_3().bg(gpui::linear_gradient(90., gpui::linear_color_stop(self.color(0x111b2b), 0.), gpui::linear_color_stop(self.color(0x1c2a40), 1.)))
                 .child(div().flex().items_center().gap_3()
-                    .child(img(artwork::app_icon()).size(px(44.)).rounded_lg().flex_shrink_0())
+                    .child(img(artwork::app_icon()).size(px(44.)).rounded(px(14.)).flex_shrink_0())
                     .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).child("HOYO UPDATER")))
-                .child(div().text_xs().text_color(rgb(0x92a6bb)).mb_5().child("你的游戏，随时就绪"))
+                .child(div().text_xs().text_color(self.color(0x92a6bb)).mb_5().child("你的游戏，随时就绪"))
+
                 .children(self.games.iter().enumerate().map(|(index, game)| {
-                    div().id(index).p_3().rounded_lg().flex().items_center().gap_3()
-                        .bg(rgb(if index == self.selected { 0x22374a } else { 0x162234 }))
-                        .when_some(artwork::image(&game.code, false), |el, image| el.child(img(image).size(px(40.)).flex_shrink_0().rounded_lg().object_fit(ObjectFit::Cover)))
+                    div().id(index).p_3().rounded(px(20.)).flex().items_center().gap_3()
+                        .bg(self.color(if index == self.selected { 0x22374a } else { 0x162234 }))
+                        .when_some(artwork::image(&game.code, false), |el, image| el.child(img(image).size(px(40.)).flex_shrink_0().rounded(px(14.)).object_fit(ObjectFit::Cover)))
                         .child(div().flex_1().min_w_0().flex().flex_col().gap_2()
                             .child(game.name.clone())
-                            .child(div().text_xs().text_color(rgb(0x92a6bb)).child(game.version.clone().unwrap_or("未安装".into())))
-                            .when(self.pages.get(&game.code).is_some_and(|p| p.busy), |el| el.child(div().text_xs().text_color(rgb(0x79e2cf)).child("运行中"))))
+                            .child(div().text_xs().text_color(self.color(0x92a6bb)).child(game.version.clone().unwrap_or("未安装".into())))
+                            .when(self.pages.get(&game.code).is_some_and(|p| p.busy), |el| el.child(div().text_xs().text_color(self.color(0x79e2cf)).child("运行中"))))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.selected != index {
@@ -1340,89 +1399,59 @@ impl Render for Updater {
                                 cx.notify();
                             }
                         }))
-                })))
-            .child(div().id("content").flex_1().min_w_0().h_full().overflow_y_scroll().p_8().flex().flex_col().gap_5()
+                }))
+                .child(div().flex_1())
+                .child(self.appearance_control(cx)))
+            .child(div().flex_1().min_w_0().my_3().mr_3().relative().rounded(px(banner::CORNER_EXTENT + 24.)).bg(self.color(0x0c1220)).border_1().border_color(gpui::rgba((self.theme.color(0x30405a) << 8) | 0x66)).shadow_sm().overflow_hidden()
+            .child(div().id("content").size_full().overflow_y_scroll().px_6().pt_6().pb_8().flex().flex_col().gap_5()
+                .when(self.exit_confirming, |el| el.child(div().p_5().rounded(px(20.)).bg(self.color(0x343045)).flex().flex_col().gap_3()
+                    .child("任务仍在执行。退出会中断任务，保留已下载资源和恢复记录。")
+                    .child(self.button("exit-confirm", "退出并中断任务", !self.exit_requested, 0xb6a0ff).on_click(cx.listener(|this,_,_,cx|{this.exit_requested=true;this.status="正在安全保存任务，完成后退出…".into();cx.notify();})))
+                    .child(self.button("exit-cancel", "继续后台运行", !self.exit_requested, 0x79e2cf).on_click(cx.listener(|this,_,_,cx|{this.exit_confirming=false;cx.notify();})))))
                 .child(div().w_full().h(px(318.)).flex_shrink_0().relative().overflow_hidden()
                     .when_some(game.as_ref().and_then(|g| artwork::image(&g.code, true)), |el, image| {
                         // Artwork extends behind the heading; the fade is over real image pixels,
                         // not a separate block of translucent background below a clipped image.
-                        let natural = ((f32::from(window.viewport_size().width) - 284.) * 9. / 16.).max(318.);
+                        let natural = ((f32::from(window.viewport_size().width) - 282.) * 9. / 16.).max(318.);
                         el.child(img(image).w_full().h(px(natural)).object_fit(ObjectFit::Cover))
                     })
-                    .child(div().absolute().bottom_0().left_0().w_full().h(px(198.)).bg(fade(0, 0xff)))
-                    .child(banner::corner_mask())
+                    .child(div().absolute().bottom_0().left_0().w_full().h(px(198.)).bg(fade(self.theme.color(0x0c1220), 0, 0xff)))
+                    .child(banner::corner_mask(self.theme.color(0x0c1220)))
                     .child(div().absolute().bottom_4().left_4().right_4().text_3xl().font_weight(gpui::FontWeight::BOLD)
                         .child(game.as_ref().map(|g| g.name.clone()).unwrap_or("欢迎使用".into()))))
-                .child(div().text_sm().text_color(rgb(0x92a6bb)).child(format!("当前安装版本  {}", game.as_ref().and_then(|g| g.version.as_deref()).unwrap_or("未安装"))))
+                .child(div().text_sm().text_color(self.color(0x92a6bb)).child(format!("当前安装版本  {}", game.as_ref().and_then(|g| g.version.as_deref()).unwrap_or("未安装"))))
                 .child(div().flex().flex_col().gap_2()
-                    .child(div().text_xs().text_color(rgb(0x92a6bb)).child(format!("安装目录  {}", game.as_ref().and_then(|g| g.dir.as_deref()).unwrap_or("尚未配置"))))
-                    .child(self.button("choose-path", "选择安装目录", self.can_change_path(), 0xa7b5c8)
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_path(cx)))))
+                    .child(div().text_xs().text_color(self.color(0x92a6bb)).child(format!("安装目录  {}", game.as_ref().and_then(|g| g.dir.as_deref()).unwrap_or("尚未配置")))))
                 .child(div().flex().gap_4().child(self.card(false, cx)).child(self.card(true, cx)))
-                .when_some(self.confirming, |el, operation| el.child(div().p_5().rounded_lg().bg(rgb(0x343045)).flex().flex_col().gap_3()
-                    .child(if operation == Operation::Predownload { "准备完成。确认开始预下载？仅保存缓存，可能占用较多磁盘空间，不会影响当前游戏。" } else { "准备完成。确认下载并安装更新？请先退出游戏，安装会修改游戏文件。" })
+                .when_some(self.confirming.filter(|op| *op != Operation::RepairApply), |el, operation| el.child(div().p_5().rounded(px(20.)).bg(self.color(0x343045)).flex().flex_col().gap_3()
+                    .child(if operation == Operation::Predownload { "准备完成。确认开始预下载？仅保存缓存，可能占用较多磁盘空间，不会影响当前游戏。" } else { self.update_confirm_message() })
                     .child(div().flex().gap_3()
-                        .child(self.button("confirm", if operation == Operation::Predownload { "确认预下载" } else { "确认下载并安装" }, self.can_start(operation), if operation == Operation::Predownload { 0xb6a0ff } else { 0x79e2cf })
+                        .child(self.button("confirm", if operation == Operation::Predownload { "确认预下载" } else { self.update_confirm_label() }, self.can_start(operation), if operation == Operation::Predownload { 0xb6a0ff } else { 0x79e2cf })
                             .on_click(cx.listener(move |this, _, _, cx| this.start(operation, cx))))
                         .child(self.button("cancel", "取消", !self.busy, 0xa7b5c8).on_click(cx.listener(|this, _, _, cx| { this.confirming = None; cx.notify(); }))))))
-                .when(matches!(self.active, Some(Operation::Apply | Operation::Predownload | Operation::Check | Operation::Precheck | Operation::InstallApply | Operation::InstallRetry)), |el| {
+                .when(matches!(self.active, Some(Operation::Apply | Operation::Predownload | Operation::Check | Operation::Precheck | Operation::InstallApply | Operation::InstallRetry | Operation::RepairCheck | Operation::RepairApply)), |el| {
                     let color = if matches!(self.active, Some(Operation::Predownload | Operation::Precheck)) { 0xb6a0ff } else { 0x79e2cf };
-                    let fraction = self.progress.as_ref().map(|p| p.fraction()).unwrap_or(0.);
-                    el.child(div().p_5().rounded_lg().bg(rgb(0x162234)).flex().flex_col().gap_3()
-                        .child(if matches!(self.active, Some(Operation::Predownload | Operation::Precheck)) { "预下载进度" } else { "游戏更新进度" })
-                        .child(div().h(px(8.)).w_full().rounded_lg().bg(rgb(0x29364b))
-                            .child(div().h_full().w(gpui::relative(fraction)).rounded_lg().bg(rgb(color))))
-                        .child(div().text_sm().text_color(rgb(0xc0cad9)).child(self.progress.as_ref().map(|p| p.label()).unwrap_or("正在获取资源清单…".into())))
-                        .child(div().text_xs().text_color(rgb(0x92a6bb)).child("下载按资源大小统计；网速仅统计本次网络传输，缓存复用不计入网速。")))
+                    let fraction = self.progress.as_ref().map(|p| p.visible_stage().fraction()).unwrap_or(0.);
+                    el.child(div().p_5().rounded(px(20.)).bg(self.color(0x162234)).flex().flex_col().gap_3()
+                        .child(if matches!(self.active, Some(Operation::Predownload | Operation::Precheck)) { "预下载进度" } else if matches!(self.active, Some(Operation::RepairCheck | Operation::RepairApply)) { "游戏修复进度" } else { "游戏更新进度" })
+                        .child(div().h(px(12.)).w_full().rounded(px(6.)).bg(self.color(0x29364b))
+                            .child(div().h_full().w(gpui::relative(fraction)).rounded(px(6.)).bg(self.color(color))))
+                        .child(div().text_sm().text_color(self.color(0xc0cad9)).child(self.progress.as_ref().map(|p| p.visible_stage().label()).unwrap_or("正在获取资源清单…".into())))
+                        .child(div().text_xs().text_color(self.color(0x92a6bb)).child("下载按资源大小统计；网速仅统计本次网络传输，缓存复用不计入网速。")))
                 })
+                .when_some(self.completion_notice.as_ref(), |el, notice| el.child(
+                    div().p_5().rounded(px(20.)).bg(self.color(0x173b34)).flex().flex_col().gap_2()
+                        .child(div().text_xl().font_weight(gpui::FontWeight::BOLD).text_color(self.color(0x79e2cf)).child(notice.clone()))
+                        .child(div().text_sm().child("任务已结束，无需继续等待。此提示会保留，直到开始下一项操作。"))))
+                .child(self.repair_card(cx))
                 .child(self.install_card(cx))
-                .when(self.writing(), |el| el.child(div().text_sm().text_color(rgb(0x92a6bb)).child("下载在后台继续，可切换游戏、检查版本；为避免缓存冲突，请等待当前任务完成后开始另一项下载。")))
-                .child(div().p_4().rounded_lg().bg(rgb(0x162234)).text_sm().child(self.status.clone()))
+                .when(self.writing(), |el| el.child(div().text_sm().text_color(self.color(0x92a6bb)).child("下载在后台继续，可切换游戏、检查版本；为避免缓存冲突，请等待当前任务完成后开始另一项下载。")))
+                .child(div().p_4().rounded(px(20.)).bg(self.color(0x162234)).text_sm().child(self.status.clone()))
                 .child(self.button("refresh", "重新检查版本", self.can_start(Operation::Availability), 0xa7b5c8).on_click(cx.listener(|this, _, _, cx| this.start(Operation::Availability, cx))))
-                .child(div().text_xs().text_color(rgb(0x92a6bb)).child("预下载只缓存资源，不安装游戏。关闭窗口不会清除已下载缓存。")))
+                .child(div().text_xs().text_color(self.color(0x92a6bb)).child("预下载只缓存资源，不安装游戏。关闭窗口不会清除已下载缓存。"))))
+            .child(self.appearance_overlay())
     }
 }
 fn main() {
-    let root = std::env::args_os()
-        .nth(1)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap()
-                .to_path_buf()
-        });
-    Application::new().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1120.), px(800.)), cx);
-        cx.open_window(
-            WindowOptions {
-                app_id: Some("hoyo-updater".into()),
-                focus: true,
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(1000.), px(740.))),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Hoyo Updater".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            |window, cx| {
-                let view = cx.new(|cx| {
-                    let mut view = Updater {
-                        root,
-                        games: vec![],
-                        selected: 0,
-                        page_key: String::new(),
-                        pages: HashMap::from([(String::new(), PageState::default())]),
-                    };
-                    view.start(Operation::List, cx);
-                    view
-                });
-                window.activate_window();
-                view
-            },
-        )
-        .expect("无法创建窗口，请检查桌面会话及 GPU 驱动");
-        cx.activate(true);
-    });
+    lifecycle::run();
 }
