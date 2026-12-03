@@ -2,7 +2,7 @@
 
 ## 通用安装流程
 
-- `updater-core/src/engine.rs` 在进程内执行确认后的安装计划，`updater-core/src/cache.rs` 读取 `~/.cache/hoyo_updater/chunks/<code>/<version>/<region>/` 的资源包、散片及旧 `full/` 缓存。
+- `hoyo-center-core/src/engine.rs` 在进程内执行确认后的安装计划，`hoyo-center-core/src/cache.rs` 读取 `~/.cache/hoyo_center/chunks/<code>/<version>/<region>/` 的资源包、散片及旧 `full/` 缓存。
 - 引擎按计划里的 URL、压缩格式、压缩/解压大小、MD5 读取资源包或旧分片；逐分片及逐文件验证，之后仍通过完整目录清单验证才允许发布。
 - 不先展开整包副本，不删除或修复来源缓存；无效缓存回退既有可续传下载，暂存文件回退到该分片开始位置。
 - 只接受新建或空目录，先预览、确认后执行。失败保留本工具拥有的暂存目录；校验、发布和 games.json 路径登记全部成功后才报告安装完成。
@@ -10,9 +10,9 @@
 
 ## 星布谷地国服完整清单部署
 
-安装支持范围由 `updater-core/src/engine.rs` 管理，当前星布谷地支持 CN main 1.0.0，官方快照 package tandcWuNpH、build MGbZdCUERe2N。预览核对版本、构建和本体加四种语音分类；未来新版本或其他区服需接入相应清单依据，不会悄悄换装另一版本。
+安装支持范围由 `hoyo-center-core/src/engine.rs` 管理，当前星布谷地支持 CN main 1.0.0，官方快照 package tandcWuNpH、build MGbZdCUERe2N。预览核对版本、构建和本体加四种语音分类；未来新版本或其他区服需接入相应清单依据，不会悄悄换装另一版本。
 
-官方元数据快照保存在 `updater-core/tests/fixtures/hyg-cn-1.0.0/`，不含游戏资源分片，分支密码已清空。下列统计来自迁移前的离线解析记录；保留快照用于核对，Rust 回归链路使用临时目录与本地 HTTP，不把旧 Go 测试视为当前执行结果：
+官方元数据快照保存在 `hoyo-center-core/tests/fixtures/hyg-cn-1.0.0/`，不含游戏资源分片，分支密码已清空。下列统计来自迁移前的离线解析记录；保留快照用于核对，Rust 回归链路使用临时目录与本地 HTTP，不把旧 Go 测试视为当前执行结果：
 
 - 本体 2244 文件，中文 14、英文 15、日文 20、韩文 17，共 2310 文件。
 - 清单包含 PetitPlanet.exe、GameAssembly.dll、UnityPlayer.dll、PetitPlanet_Data/boot.config 与 globalgamemanagers，安装计划和执行阶段都检查这些关键路径。

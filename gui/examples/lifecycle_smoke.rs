@@ -11,7 +11,7 @@ fn main() {
         let window = cx
             .open_window(
                 WindowOptions {
-                    app_id: Some("hoyo-updater-smoke".into()),
+                    app_id: Some("hoyo-center-smoke".into()),
                     ..Default::default()
                 },
                 |_, cx| cx.new(|_| View),
@@ -25,7 +25,7 @@ fn main() {
             let second = cx
                 .open_window(
                     WindowOptions {
-                        app_id: Some("hoyo-updater-smoke".into()),
+                        app_id: Some("hoyo-center-smoke".into()),
                         ..Default::default()
                     },
                     |_, cx| cx.new(|_| View),

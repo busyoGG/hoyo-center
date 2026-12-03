@@ -1,9 +1,9 @@
 use anyhow::Result;
+use hoyo_center_core::*;
 use md5::{Digest, Md5};
 use serde_json::{Value, json};
 use sha2::Sha256;
 use std::{fs, os::unix::fs::MetadataExt, path::Path, sync::Arc};
-use updater_core::*;
 fn identity(p: &Path) -> Result<Value> {
     let m = fs::metadata(p)?;
     Ok(json!([m.dev(), m.ino()]))

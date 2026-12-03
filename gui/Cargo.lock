@@ -2454,7 +2454,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hoyo-updater-gui"
+name = "hoyo-center"
 version = "0.1.0"
 dependencies = [
  "gpui",

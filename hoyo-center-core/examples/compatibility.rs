@@ -1,12 +1,12 @@
 // Read-only compatibility inspection of existing plans and bundle indexes.
 use anyhow::{Result, ensure};
+use hoyo_center_core::{Engine, cache::Cache};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
     sync::{Arc, atomic::AtomicBool},
 };
-use updater_core::{Engine, cache::Cache};
 fn main() -> Result<()> {
     let e = Engine::open(std::env::current_dir()?)?;
     let jobs = e.config.work.join("install-jobs");

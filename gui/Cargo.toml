@@ -1,12 +1,12 @@
 [package]
-name = "hoyo-updater-gui"
+name = "hoyo-center"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
 
 [dependencies]
-updater-core = { path = "../updater-core" }
+hoyo-center-core = { path = "../hoyo-center-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 gpui = { version = "=0.2.2", features = ["keep-alive"] }
 serde = { version = "1", features = ["derive"] }

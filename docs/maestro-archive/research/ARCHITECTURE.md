@@ -1,7 +1,7 @@
 # Architecture Research — Observed Local Flow
 
 ## Scope
-- Verified working directory: `/home/busyo/Dev/hoyo-updater` (`pwd`). Static source inspection only; no web, tests, installs, downloads, or generated `target`/`chunks` inspection. References below are repository-relative.
+- Verified working directory: `/home/busyo/Dev/hoyo-center` (`pwd`). Static source inspection only; no web, tests, installs, downloads, or generated `target`/`chunks` inspection. References below are repository-relative.
 - GUI → Python → Go is a subprocess chain; progress returns as newline-delimited JSON. This document describes source behavior, not verification of the existing compiled binaries.
 
 ## Process and Command Boundaries

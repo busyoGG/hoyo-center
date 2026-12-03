@@ -32,7 +32,7 @@ impl Theme {
             .unwrap_or_else(|| {
                 PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
             });
-        let mut theme = Self::at(config.join("hoyo-updater/appearance"));
+        let mut theme = Self::at(config.join("hoyo-center/appearance"));
         theme.observe(appearance);
         theme
     }

@@ -1,4 +1,4 @@
-# Project: hoyo-updater
+# Project: hoyo-center
 
 ## What This Is
 

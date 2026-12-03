@@ -24,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use updater_core::{Availability, Event, Game};
+use hoyo_center_core::{Availability, Event, Game};
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Operation {
     List,
@@ -251,8 +251,8 @@ fn merge_progress(current: &mut Option<Progress>, next: Progress) {
 // The runner is an in-process Rust service; windows never own backend tasks.
 struct Services {
     runtime: tokio::runtime::Runtime,
-    engine: Arc<updater_core::Engine>,
-    desktop: updater_core::desktop::Desktop,
+    engine: Arc<hoyo_center_core::Engine>,
+    desktop: hoyo_center_core::desktop::Desktop,
 }
 static SERVICES: std::sync::OnceLock<Services> = std::sync::OnceLock::new();
 fn bridge_with_path(
@@ -290,21 +290,21 @@ fn bridge_arguments_stream(
 ) -> Result<Vec<Event>, String> {
     let services = SERVICES.get().ok_or("Rust 后台服务尚未启动")?;
     let op = match operation {
-        Operation::List => updater_core::Operation::List,
-        Operation::Availability => updater_core::Operation::Availability,
-        Operation::Check => updater_core::Operation::Check,
-        Operation::Apply => updater_core::Operation::Apply,
-        Operation::Precheck => updater_core::Operation::Precheck,
-        Operation::Predownload => updater_core::Operation::Predownload,
-        Operation::SetPath => updater_core::Operation::SetPath,
-        Operation::InstallPreview => updater_core::Operation::InstallPreview,
-        Operation::InstallApply => updater_core::Operation::InstallApply,
-        Operation::InstallStatus => updater_core::Operation::InstallStatus,
-        Operation::InstallRetry => updater_core::Operation::InstallRetry,
-        Operation::RepairCheck => updater_core::Operation::RepairCheck,
-        Operation::RepairApply => updater_core::Operation::RepairApply,
+        Operation::List => hoyo_center_core::Operation::List,
+        Operation::Availability => hoyo_center_core::Operation::Availability,
+        Operation::Check => hoyo_center_core::Operation::Check,
+        Operation::Apply => hoyo_center_core::Operation::Apply,
+        Operation::Precheck => hoyo_center_core::Operation::Precheck,
+        Operation::Predownload => hoyo_center_core::Operation::Predownload,
+        Operation::SetPath => hoyo_center_core::Operation::SetPath,
+        Operation::InstallPreview => hoyo_center_core::Operation::InstallPreview,
+        Operation::InstallApply => hoyo_center_core::Operation::InstallApply,
+        Operation::InstallStatus => hoyo_center_core::Operation::InstallStatus,
+        Operation::InstallRetry => hoyo_center_core::Operation::InstallRetry,
+        Operation::RepairCheck => hoyo_center_core::Operation::RepairCheck,
+        Operation::RepairApply => hoyo_center_core::Operation::RepairApply,
     };
-    let mut command = updater_core::Command::new(op, code.clone());
+    let mut command = hoyo_center_core::Command::new(op, code.clone());
     if matches!(operation, Operation::SetPath | Operation::InstallPreview) {
         command.path = arguments.first().map(PathBuf::from);
     }
@@ -314,7 +314,7 @@ fn bridge_arguments_stream(
     }
     let desktop = services.desktop.clone();
     let name = code.clone().unwrap_or_default();
-    let sink: updater_core::Sink = Arc::new(move |event| {
+    let sink: hoyo_center_core::Sink = Arc::new(move |event| {
         if event.kind == "progress" {
             if let Some(value) = Progress::from_event(event.clone()) {
                 merge_progress(&mut progress.lock().expect("progress lock"), value);
@@ -322,7 +322,7 @@ fn bridge_arguments_stream(
             if op.writes() {
                 *desktop.status.lock().unwrap() = format!(
                     "{} · {} · {:.1}%",
-                    updater_core::config::info(&name)
+                    hoyo_center_core::config::info(&name)
                         .map(|i| i.0)
                         .unwrap_or(&name),
                     match event.phase.as_deref() {
@@ -344,7 +344,7 @@ fn bridge_arguments_stream(
     let result = services
         .runtime
         .block_on(services.engine.execute(command, sink));
-    if op.writes() || op == updater_core::Operation::RepairCheck {
+    if op.writes() || op == hoyo_center_core::Operation::RepairCheck {
         let message = match &result {
             Ok(events) => events
                 .last()
@@ -355,13 +355,13 @@ fn bridge_arguments_stream(
         *services.desktop.status.lock().unwrap() =
             format!("{} · {message}", code.as_deref().unwrap_or(""));
         if result.is_err() {
-            let event = updater_core::Event {
+            let event = hoyo_center_core::Event {
                 kind: "result".into(),
                 ok: Some(false),
                 user_message: Some(message.clone()),
                 ..Default::default()
             };
-            let _ = updater_core::filesystem::atomic_json(
+            let _ = hoyo_center_core::filesystem::atomic_json(
                 &services
                     .engine
                     .config
@@ -1379,7 +1379,7 @@ impl Render for Updater {
             .child(div().w(px(220.)).h_full().flex_shrink_0().flex().flex_col().p_5().gap_3().bg(gpui::linear_gradient(90., gpui::linear_color_stop(self.color(0x111b2b), 0.), gpui::linear_color_stop(self.color(0x1c2a40), 1.)))
                 .child(div().flex().items_center().gap_3()
                     .child(img(artwork::app_icon()).size(px(44.)).rounded(px(14.)).flex_shrink_0())
-                    .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).child("HOYO UPDATER")))
+                    .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).child("HOYO CENTER")))
                 .child(div().text_xs().text_color(self.color(0x92a6bb)).mb_5().child("你的游戏，随时就绪"))
 
                 .children(self.games.iter().enumerate().map(|(index, game)| {

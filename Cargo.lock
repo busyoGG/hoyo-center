@@ -2477,7 +2477,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hoyo-updater-gui"
+name = "hoyo-center"
 version = "0.1.0"
 dependencies = [
  "gpui",
@@ -2485,7 +2485,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "updater-core",
+ "hoyo-center-core",
 ]
 
 [[package]]
@@ -5925,7 +5925,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
-name = "updater-core"
+name = "hoyo-center-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",

@@ -1,5 +1,5 @@
 // Read-only official metadata probe. Never starts a transfer or writes user data.
-use updater_core::{Engine, config::Config};
+use hoyo_center_core::{Engine, config::Config};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let root = std::env::current_dir()?;

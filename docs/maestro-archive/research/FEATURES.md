@@ -1,12 +1,12 @@
 # Features Research
 
 ## Summary
-This is a static capability inventory of `gui_bridge.py`, `update.py`, and `gui/src/main.rs`, not a roadmap or a runtime validation report. The working directory was verified as `/home/busyo/Dev/hoyo-updater` before inspecting those files. Verified source behavior includes configured-game listing, released-version updates, cache-only predownload delegation, explicit GUI confirmation, per-game task state, and structured progress presentation. Actual download/install correctness, available games, and platform support remain unknown because no web research, tests, installation, downloads, or external implementation inspection were performed.
+This is a static capability inventory of `gui_bridge.py`, `update.py`, and `gui/src/main.rs`, not a roadmap or a runtime validation report. The working directory was verified as `/home/busyo/Dev/hoyo-center` before inspecting those files. Verified source behavior includes configured-game listing, released-version updates, cache-only predownload delegation, explicit GUI confirmation, per-game task state, and structured progress presentation. Actual download/install correctness, available games, and platform support remain unknown because no web research, tests, installation, downloads, or external implementation inspection were performed.
 
 ## Evidence and Verification Scope
 - **Verified** means an explicit implementation or control path exists in the three inspected source files; it does not mean that path was executed successfully.
 - **Delegated / unknown** means these files invoke another component or describe a guarantee without establishing that component's behavior.
-- All `file:line` references below are relative to `/home/busyo/Dev/hoyo-updater`.
+- All `file:line` references below are relative to `/home/busyo/Dev/hoyo-center`.
 - Configuration files, the HoyoDown implementation/binary, dependencies, and test modules were not inspected. No particular game roster or installed version is established by this inventory.
 
 ## Findings

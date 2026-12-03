@@ -1,6 +1,6 @@
 use super::*;
 use gpui::{Entity, WindowHandle};
-use updater_core::desktop::{Action, Desktop, Instance};
+use hoyo_center_core::desktop::{Action, Desktop, Instance};
 pub fn run() {
     let root = std::env::args_os()
         .nth(1)
@@ -17,11 +17,11 @@ pub fn run() {
     else {
         return;
     };
-    let engine = Arc::new(updater_core::Engine::open(root.clone()).expect("无法读取应用配置"));
+    let engine = Arc::new(hoyo_center_core::Engine::open(root.clone()).expect("无法读取应用配置"));
     let runtime = tokio::runtime::Runtime::new().expect("无法启动 Rust 任务服务");
     let desktop = Desktop {
         actions,
-        status: Arc::new(Mutex::new("米哈游游戏更新器 · 空闲".into())),
+        status: Arc::new(Mutex::new("Hoyo Center · 空闲".into())),
     };
     runtime.spawn(desktop.clone().run());
     SERVICES
@@ -103,7 +103,7 @@ fn open(
     let existing = view.clone();
     let result = cx.open_window(
         WindowOptions {
-            app_id: Some("hoyo-updater".into()),
+            app_id: Some("hoyo-center".into()),
             focus: true,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
@@ -112,7 +112,7 @@ fn open(
             ))),
             window_min_size: Some(size(px(1000.), px(740.))),
             titlebar: Some(gpui::TitlebarOptions {
-                title: Some("Hoyo Updater".into()),
+                title: Some("Hoyo Center".into()),
                 ..Default::default()
             }),
             ..Default::default()

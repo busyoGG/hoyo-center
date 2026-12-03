@@ -53,7 +53,7 @@ impl Config {
         let cache = match v["cacheDir"].as_str().filter(|s| !s.is_empty()) {
             Some(_) => resolve("cacheDir", ""),
             None => PathBuf::from(std::env::var_os("HOME").context("无法确定用户主目录")?)
-                .join(".cache/hoyo_updater"),
+                .join(".cache/hoyo_center"),
         };
         let config = Self {
             work: resolve("workDir", "."),

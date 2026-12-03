@@ -2,7 +2,7 @@
 /config.json
 /games.json
 /games.json.lock
-/hoyo-updater.desktop
+/hoyo-center.desktop
 .env
 .env.*
 !.env.example
@@ -22,8 +22,8 @@
 /repair-plans/
 /hoyodown
 /hoyodown.*
-/hoyo-updater-gui
-/hoyo-updater-gui.*
+/hoyo-center
+/hoyo-center.*
 *.bak
 *.bak-*
 *.next

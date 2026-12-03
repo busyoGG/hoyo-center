@@ -1,7 +1,7 @@
 # Stack Research
 
 ## Summary
-The working directory was verified as `/home/busyo/Dev/hoyo-updater` before inspection. This existing Linux desktop updater combines a Rust/GPUI interface, Python orchestration and JSON Lines bridge, and a Go download engine. Findings are based exclusively on local manifests, imports, launchers, and source inspection; no web research, tests, builds, installs, or downloads were performed. Versions below are declared dependency/toolchain requirements, not independently verified installed versions.
+The working directory was verified as `/home/busyo/Dev/hoyo-center` before inspection. This existing Linux desktop updater combines a Rust/GPUI interface, Python orchestration and JSON Lines bridge, and a Go download engine. Findings are based exclusively on local manifests, imports, launchers, and source inspection; no web research, tests, builds, installs, or downloads were performed. Versions below are declared dependency/toolchain requirements, not independently verified installed versions.
 
 ## Findings
 
@@ -9,7 +9,7 @@ The working directory was verified as `/home/busyo/Dev/hoyo-updater` before insp
 
 | Layer | Detected stack | Local evidence |
 |---|---|---|
-| Desktop GUI | Rust, edition 2024; Cargo package `hoyo-updater-gui` version `0.1.0`, unpublished | `gui/Cargo.toml:1-5` |
+| Desktop GUI | Rust, edition 2024; Cargo package `hoyo-center` version `0.1.0`, unpublished | `gui/Cargo.toml:1-5` |
 | UI framework | GPUI pinned exactly to `0.2.2`; GPUI application/window/layout APIs used by the interface | `gui/Cargo.toml:8`; `gui/src/main.rs:1-4` |
 | Rust serialization | Serde major version `1` with derive; serde_json major version `1`; deserializable event/game types | `gui/Cargo.toml:9-10`; `gui/src/main.rs:5,22-28,243-246` |
 | Native compatibility dependency | libc pinned exactly to `0.2.186`; manifest comment attributes the pin to GPUI's xattr dependency requiring the removed ENOATTR alias | `gui/Cargo.toml:11-12` |
@@ -18,7 +18,7 @@ The working directory was verified as `/home/busyo/Dev/hoyo-updater` before insp
 | Download engine | Go module `hoyodown`, declaring Go `1.25` | `HoyoDown/go.mod:1-3` |
 | Compression | `github.com/klauspost/compress v1.18.0`, specifically its zstd package | `HoyoDown/go.mod:5`; `HoyoDown/cmd/hoyodown/zstd.go:3-6` |
 | Networking and wire data | Go standard-library `net/http` and `encoding/json` | `HoyoDown/cmd/hoyodown/main.go:3-12` |
-| Desktop launch | Bash development launcher and freedesktop Desktop Entry invoking a local executable | `run-gui.sh:1-4`; `hoyo-updater.desktop:1-13` |
+| Desktop launch | Bash development launcher and freedesktop Desktop Entry invoking a local executable | `run-gui.sh:1-4`; `hoyo-center.desktop:1-13` |
 
 ### Python import inventory
 
@@ -37,7 +37,7 @@ The working directory was verified as `/home/busyo/Dev/hoyo-updater` before insp
 ### Build, launch, and test tooling detected—not executed
 
 - `run-gui.sh:1-4` uses Bash strict mode and `cargo run --manifest-path .../gui/Cargo.toml`, passing the project root. This development launcher requires a Rust/Cargo environment.
-- `hoyo-updater.desktop:8-10` instead targets the project-root `hoyo-updater-gui` executable using absolute local paths. These are distinct launch paths, not evidence that the binary matches current source.
+- `hoyo-center.desktop:8-10` instead targets the project-root `hoyo-center` executable using absolute local paths. These are distinct launch paths, not evidence that the binary matches current source.
 - The README documents rebuilding the Go executable with `go build -o ../hoyodown ./cmd/hoyodown` after Go source changes (`README.md:65-66`). This command was not run.
 - Rust dev/test profiles disable debug information (`gui/Cargo.toml:14-18`). Rust test modules exist (`gui/src/main.rs:6-11`); Python uses `unittest` (`test_update.py:5-6`); Go uses its native test convention (`HoyoDown/cmd/hoyodown/network_progress_test.go:15,65`). Their existence does not establish test success.
 

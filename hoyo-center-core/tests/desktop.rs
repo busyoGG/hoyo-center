@@ -1,6 +1,6 @@
 use anyhow::Result;
+use hoyo_center_core::desktop::{Action, Desktop};
 use std::sync::{Arc, Mutex, mpsc};
-use updater_core::desktop::{Action, Desktop};
 #[derive(Clone, Default)]
 struct Notifications {
     messages: Arc<Mutex<Vec<(String, String)>>>,
@@ -68,8 +68,8 @@ async fn system_notification_delivered_once_and_click_routes_to_game() -> Result
 fn second_instance_reopens_instead_of_starting_another_service() -> Result<()> {
     let t = tempfile::tempdir()?;
     let (tx, rx) = mpsc::channel();
-    let owner = updater_core::desktop::Instance::acquire(t.path(), tx.clone())?.unwrap();
-    assert!(updater_core::desktop::Instance::acquire(t.path(), tx)?.is_none());
+    let owner = hoyo_center_core::desktop::Instance::acquire(t.path(), tx.clone())?.unwrap();
+    assert!(hoyo_center_core::desktop::Instance::acquire(t.path(), tx)?.is_none());
     assert!(matches!(
         rx.recv_timeout(std::time::Duration::from_secs(2))?,
         Action::Open(None)

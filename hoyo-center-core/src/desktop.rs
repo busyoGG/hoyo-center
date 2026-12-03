@@ -27,13 +27,13 @@ struct Tray {
 }
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
-        "hoyo-updater".into()
+        "hoyo-center".into()
     }
     fn title(&self) -> String {
         self.display.clone()
     }
     fn icon_name(&self) -> String {
-        "hoyo-updater".into()
+        "hoyo-center".into()
     }
     fn activate(&mut self, _x: i32, _y: i32) {
         let _ = self.desktop.actions.send(Action::Open(None));
@@ -98,7 +98,7 @@ impl Desktop {
     pub async fn notify(&self, code: &str, message: &str) -> Result<()> {
         let name = crate::config::info(code)
             .map(|g| g.0)
-            .unwrap_or("米哈游游戏更新器");
+            .unwrap_or("Hoyo Center");
         let conn = zbus::Connection::session().await?;
         let proxy = zbus::Proxy::new(
             &conn,
@@ -115,9 +115,9 @@ impl Desktop {
             .call(
                 "Notify",
                 &(
-                    "Hoyo Updater",
+                    "Hoyo Center",
                     0u32,
-                    "hoyo-updater",
+                    "hoyo-center",
                     name,
                     message,
                     vec!["default", "打开游戏页面"],
@@ -159,7 +159,7 @@ impl Instance {
                             .join(".local/state")
                     })
             });
-        let dir = base.join("hoyo-updater");
+        let dir = base.join("hoyo-center");
         fs::create_dir_all(&dir)?;
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
         let key = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));

@@ -1,13 +1,13 @@
 use anyhow::Result;
+use hoyo_center_core::config::Config;
 use serde_json::json;
 use std::{fs, path::PathBuf};
-use updater_core::config::Config;
 
 #[test]
 fn fresh_profile_uses_home_cache_and_requires_explicit_game_paths() -> Result<()> {
     let t = tempfile::tempdir()?;
     let c = Config::load(t.path().into())?;
-    let home_cache = PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/hoyo_updater");
+    let home_cache = PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/hoyo_center");
     assert_eq!(c.spool, home_cache.join("chunks"));
     assert_eq!(c.temporary, home_cache.join("update-temp"));
     assert_eq!(c.full, home_cache.join("full"));

@@ -1,4 +1,9 @@
 use anyhow::Result;
+use hoyo_center_core::{
+    cache::{Cache, Entry, Index, key},
+    manifest::{Asset, Chunk, Content},
+    *,
+};
 use md5::{Digest, Md5};
 use serde_json::json;
 use sha2::Sha256;
@@ -12,11 +17,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-};
-use updater_core::{
-    cache::{Cache, Entry, Index, key},
-    manifest::{Asset, Chunk, Content},
-    *,
 };
 fn md5(b: &[u8]) -> String {
     hex::encode(Md5::digest(b))
@@ -352,7 +352,7 @@ async fn official_manifest_predownload_install_and_repair_chain() -> Result<()> 
     assert_eq!(s.chunk_requests(), 1, "cached install must not re-download");
     let dir = t.path().join("PetitPlanet Game");
     assert_eq!(fs::read(dir.join("PetitPlanet.exe"))?, bytes);
-    assert_eq!(updater_core::config::installed_version(&dir)?, "1.0.0");
+    assert_eq!(hoyo_center_core::config::installed_version(&dir)?, "1.0.0");
     fs::write(dir.join("extra.txt"), b"keep")?;
     fs::write(dir.join("PetitPlanet.exe"), b"bad")?;
     let checked = e

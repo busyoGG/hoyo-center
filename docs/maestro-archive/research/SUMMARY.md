@@ -8,11 +8,11 @@
 ## 已有技术栈
 | 层 | 实际声明与使用 | 证据 |
 |---|---|---|
-| 桌面 GUI | Rust edition 2024；`hoyo-updater-gui` 0.1.0；GPUI 精确固定 0.2.2 | `gui/Cargo.toml:1-8` |
+| 桌面 GUI | Rust edition 2024；`hoyo-center` 0.1.0；GPUI 精确固定 0.2.2 | `gui/Cargo.toml:1-8` |
 | Rust 数据与兼容依赖 | Serde/serde_json 主版本 1；libc 精确固定 0.2.186，兼容原因来自清单注释，未复现验证 | `gui/Cargo.toml:9-12` |
 | Python 编排 | 启动命令为 `python3`；观察到标准库和本地 `update` 模块，无已确认最低 Python 版本或打包依赖策略 | `update.py:8-23`；`gui_bridge.py:3-11` |
 | 下载引擎 | Go 模块 `hoyodown`，声明 Go 1.25；`klauspost/compress` 1.18.0 提供 zstd | `HoyoDown/go.mod:1-5` |
-| 本地配置与启动 | JSON 配置/游戏列表、INI 安装版本、文件系统日志/缓存；Bash 开发启动与 Desktop Entry 预编译启动并存 | `update.py:25-44,139-144`；`run-gui.sh:1-4`；`hoyo-updater.desktop:8-10` |
+| 本地配置与启动 | JSON 配置/游戏列表、INI 安装版本、文件系统日志/缓存；Bash 开发启动与 Desktop Entry 预编译启动并存 | `update.py:25-44,139-144`；`run-gui.sh:1-4`；`hoyo-center.desktop:8-10` |
 
 以上是声明版本，不是本机已安装工具链证明；清单未声明数据库依赖。
 
