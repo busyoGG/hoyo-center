@@ -3,18 +3,23 @@ use gpui::{
     rgb, size,
 };
 use gpui::{ObjectFit, StyledImage, img};
+mod account_ui;
 mod appearance;
 mod artwork;
 mod banner;
 #[cfg(test)]
 mod install_tests;
+mod launch_ui;
 mod lifecycle;
+mod playtime_ui;
 #[cfg(test)]
 mod progress_tests;
 #[cfg(test)]
 mod state_tests;
+mod system_font;
 #[cfg(test)]
 mod task_state_tests;
+mod text_input;
 mod theme;
 use std::{
     collections::HashMap,
@@ -42,6 +47,8 @@ enum Operation {
     RepairApply,
 }
 struct Updater {
+    account: account_ui::AccountUi,
+    launch: launch_ui::LaunchUi,
     root: PathBuf,
     exit_confirming: bool,
     exit_requested: bool,
@@ -788,18 +795,22 @@ impl Updater {
         })
     }
     fn select_game(&mut self, index: usize) {
+        self.account.show = false;
+        self.launch.playtime.show = false;
         self.selected = index;
         self.page_key = self.games[index].code.clone();
         self.pages.entry(self.page_key.clone()).or_default();
     }
     fn can_change_path(&self) -> bool {
-        !self.pages.values().any(|p| {
-            p.busy
-                && matches!(
-                    p.active,
-                    Some(Operation::InstallApply | Operation::InstallRetry)
-                )
-        }) && !self.install_reading
+        !self.launch.blocked(&self.page_key)
+            && !self.pages.values().any(|p| {
+                p.busy
+                    && matches!(
+                        p.active,
+                        Some(Operation::InstallApply | Operation::InstallRetry)
+                    )
+            })
+            && !self.install_reading
             && !self.busy
             && !self
                 .pages
@@ -866,6 +877,20 @@ impl Updater {
         cx.notify();
     }
     fn can_start(&self, operation: Operation) -> bool {
+        if self.launch.blocked(&self.page_key)
+            && matches!(
+                operation,
+                Operation::Apply
+                    | Operation::Check
+                    | Operation::RepairCheck
+                    | Operation::RepairApply
+                    | Operation::SetPath
+                    | Operation::InstallApply
+                    | Operation::InstallRetry
+            )
+        {
+            return false;
+        }
         if matches!(operation, Operation::RepairCheck | Operation::RepairApply) {
             return self
                 .games
@@ -1375,7 +1400,7 @@ impl Updater {
 impl Render for Updater {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let game = self.games.get(self.selected).cloned();
-        div().size_full().relative().flex().bg(self.color(0x1c2a40)).text_color(self.color(0xe5edf7)).font_family("Noto Sans CJK SC")
+        div().size_full().relative().flex().bg(self.color(0x1c2a40)).text_color(self.color(0xe5edf7)).font_family(system_font::family())
             .child(div().w(px(220.)).h_full().flex_shrink_0().flex().flex_col().p_5().gap_3().bg(gpui::linear_gradient(90., gpui::linear_color_stop(self.color(0x111b2b), 0.), gpui::linear_color_stop(self.color(0x1c2a40), 1.)))
                 .child(div().flex().items_center().gap_3()
                     .child(img(artwork::app_icon()).size(px(44.)).rounded(px(14.)).flex_shrink_0())
@@ -1385,6 +1410,8 @@ impl Render for Updater {
                 .children(self.games.iter().enumerate().map(|(index, game)| {
                     div().id(index).p_3().rounded(px(20.)).flex().items_center().gap_3()
                         .bg(self.color(if index == self.selected { 0x22374a } else { 0x162234 }))
+                        .border_1().border_color(if index == self.selected && self.theme.is_light() {rgb(0x69baa9)} else {self.color(if index == self.selected { 0x22374a } else { 0x162234 })})
+                        .when(index == self.selected && self.theme.is_light(), |el| el.text_color(rgb(0x07584d)))
                         .when_some(artwork::image(&game.code, false), |el, image| el.child(img(image).size(px(40.)).flex_shrink_0().rounded(px(14.)).object_fit(ObjectFit::Cover)))
                         .child(div().flex_1().min_w_0().flex().flex_col().gap_2()
                             .child(game.name.clone())
@@ -1401,9 +1428,10 @@ impl Render for Updater {
                         }))
                 }))
                 .child(div().flex_1())
+                .child(self.account_sidebar(cx))
                 .child(self.appearance_control(cx)))
-            .child(div().flex_1().min_w_0().my_3().mr_3().relative().rounded(px(banner::CORNER_EXTENT + 24.)).bg(self.color(0x0c1220)).border_1().border_color(gpui::rgba((self.theme.color(0x30405a) << 8) | 0x66)).shadow_sm().overflow_hidden()
-            .child(div().id("content").size_full().overflow_y_scroll().px_6().pt_6().pb_8().flex().flex_col().gap_5()
+            .child(div().flex_1().min_w_0().my_3().mr_3().relative().rounded(px(banner::PANEL_CORNER_EXTENT)).bg(self.color(0x0c1220)).border_1().border_color(gpui::rgba((self.theme.color(0x30405a) << 8) | 0x66)).shadow_sm().overflow_hidden()
+            .when(!self.launch.playtime.show && !self.account.show, |el| el.child(div().id("content").size_full().overflow_y_scroll().px_6().pt_6().pb_8().flex().flex_col().gap_5()
                 .when(self.exit_confirming, |el| el.child(div().p_5().rounded(px(20.)).bg(self.color(0x343045)).flex().flex_col().gap_3()
                     .child("任务仍在执行。退出会中断任务，保留已下载资源和恢复记录。")
                     .child(self.button("exit-confirm", "退出并中断任务", !self.exit_requested, 0xb6a0ff).on_click(cx.listener(|this,_,_,cx|{this.exit_requested=true;this.status="正在安全保存任务，完成后退出…".into();cx.notify();})))
@@ -1419,6 +1447,8 @@ impl Render for Updater {
                     .child(banner::corner_mask(self.theme.color(0x0c1220)))
                     .child(div().absolute().bottom_4().left_4().right_4().text_3xl().font_weight(gpui::FontWeight::BOLD)
                         .child(game.as_ref().map(|g| g.name.clone()).unwrap_or("欢迎使用".into()))))
+                .child(self.launch_bar(cx))
+                .when(self.page_key == "nap", |el| el.child(self.zzz_entry(cx)))
                 .child(div().text_sm().text_color(self.color(0x92a6bb)).child(format!("当前安装版本  {}", game.as_ref().and_then(|g| g.version.as_deref()).unwrap_or("未安装"))))
                 .child(div().flex().flex_col().gap_2()
                     .child(div().text_xs().text_color(self.color(0x92a6bb)).child(format!("安装目录  {}", game.as_ref().and_then(|g| g.dir.as_deref()).unwrap_or("尚未配置")))))
@@ -1448,10 +1478,64 @@ impl Render for Updater {
                 .when(self.writing(), |el| el.child(div().text_sm().text_color(self.color(0x92a6bb)).child("下载在后台继续，可切换游戏、检查版本；为避免缓存冲突，请等待当前任务完成后开始另一项下载。")))
                 .child(div().p_4().rounded(px(20.)).bg(self.color(0x162234)).text_sm().child(self.status.clone()))
                 .child(self.button("refresh", "重新检查版本", self.can_start(Operation::Availability), 0xa7b5c8).on_click(cx.listener(|this, _, _, cx| this.start(Operation::Availability, cx))))
-                .child(div().text_xs().text_color(self.color(0x92a6bb)).child("预下载只缓存资源，不安装游戏。关闭窗口不会清除已下载缓存。"))))
+                .child(div().text_xs().text_color(self.color(0x92a6bb)).child("预下载只缓存资源，不安装游戏。关闭窗口不会清除已下载缓存。")))
+            )
+            .when(self.launch.playtime.show && !self.account.show, |el| el.child(self.playtime_panel()))
+            .when(self.account.show, |el| el.child(self.account_panel(cx)))
+            .child(banner::panel_corner_mask(self.theme.color(0x1c2a40))))
             .child(self.appearance_overlay())
     }
 }
 fn main() {
+    let launch_args: Vec<_> = std::env::args_os().skip(1).collect();
+    if launch_args.iter().any(|a| a == "--launch") {
+        use hoyo_center_core::launch::headless::{Request, notify};
+        let game = launch_args
+            .windows(2)
+            .find(|v| v[0] == "--launch")
+            .and_then(|v| v[1].to_str())
+            .unwrap_or("")
+            .to_owned();
+        let runtime = tokio::runtime::Runtime::new().expect("启动运行时失败");
+        let result = runtime.block_on(async {
+            let default_data = std::env::current_exe()?
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("程序路径无效"))?
+                .to_owned();
+            Request::parse(&launch_args, default_data)?.run().await
+        });
+        if let Err(e) = result {
+            eprintln!("启动失败：{e:#}");
+            runtime.block_on(notify(&game, &format!("启动失败：{e:#}")));
+            std::process::exit(1);
+        }
+        return;
+    }
+    let args: Vec<_> = std::env::args().collect();
+    if args
+        .get(1)
+        .is_some_and(|a| a == "--launch-control" || a == "--launch-exec")
+    {
+        let result = (|| -> anyhow::Result<i32> {
+            let dir = PathBuf::from(args.get(2).ok_or_else(|| anyhow::anyhow!("缺少会话目录"))?);
+            if args[1] == "--launch-exec" {
+                hoyo_center_core::launch::exec_part(
+                    &dir,
+                    args.get(3).ok_or_else(|| anyhow::anyhow!("缺少阶段"))?,
+                )
+            } else {
+                tokio::runtime::Runtime::new()?
+                    .block_on(hoyo_center_core::launch::control(&dir))?;
+                Ok(0)
+            }
+        })();
+        match result {
+            Ok(code) => std::process::exit(code),
+            Err(e) => {
+                eprintln!("{e:#}");
+                std::process::exit(1)
+            }
+        }
+    }
     lifecycle::run();
 }

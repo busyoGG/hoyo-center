@@ -33,6 +33,8 @@ pub fn run() {
         .ok()
         .expect("服务重复初始化");
     Application::new().run(move |cx: &mut App| {
+        let _ = super::system_font::family();
+        super::text_input::bind(cx);
         let _instance = instance;
         let mut view: Option<Entity<Updater>> = None;
         let mut window: Option<WindowHandle<Updater>> = None;
@@ -40,6 +42,7 @@ pub fn run() {
         cx.spawn(async move |cx| {
             let _instance = _instance;
             let mut exiting = false;
+            let mut launch_tick = 0u32;
             loop {
                 gpui::Timer::after(Duration::from_millis(100)).await;
                 if exiting && !SERVICES.get().unwrap().engine.writing() {
@@ -64,7 +67,11 @@ pub fn run() {
                         }
                     });
                 }
+                launch_tick += 1;
                 if let Some(v) = &view {
+                    if launch_tick.is_multiple_of(10) {
+                        let _ = v.update(cx, |this, cx| this.launch_poll(cx));
+                    }
                     let should_exit = cx.update(|cx| v.read(cx).exit_requested).unwrap_or(false);
                     if should_exit && !exiting {
                         exiting = true;
@@ -121,6 +128,8 @@ fn open(
             let v = existing.unwrap_or_else(|| {
                 cx.new(|cx| {
                     let mut v = Updater {
+                        account: super::account_ui::AccountUi::default(),
+                        launch: super::launch_ui::LaunchUi::default(),
                         root: root.into(),
                         exit_confirming: false,
                         exit_requested: false,
@@ -154,7 +163,10 @@ fn open(
         },
     );
     match result {
-        Ok(w) => *handle = Some(w),
+        Ok(w) => {
+            let _ = w.update(cx, |_, window, _| window.activate_window());
+            *handle = Some(w);
+        }
         Err(e) => eprintln!("无法打开窗口: {e}"),
     };
     cx.activate(true);

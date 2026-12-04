@@ -30,6 +30,13 @@ const BANNERS: [&[u8]; 5] = [
 static ICON_IMAGES: OnceLock<[Arc<Image>; 5]> = OnceLock::new();
 static BANNER_IMAGES: OnceLock<[Arc<Image>; 5]> = OnceLock::new();
 
+pub fn icon_bytes(code: &str) -> Option<&'static [u8]> {
+    GAME_CODES
+        .iter()
+        .position(|known| *known == code)
+        .map(|index| ICONS[index])
+}
+
 pub fn image(code: &str, banner: bool) -> Option<Arc<Image>> {
     let index = GAME_CODES.iter().position(|known| *known == code)?;
     let (cache, bytes) = if banner {

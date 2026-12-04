@@ -19,6 +19,8 @@ fn hyg_supported_install_allows_target_selection_and_background_navigation() {
 }
 fn view() -> Updater {
     Updater {
+        account: account_ui::AccountUi::default(),
+        launch: launch_ui::LaunchUi::default(),
         root: PathBuf::new(),
         exit_confirming: false,
         exit_requested: false,

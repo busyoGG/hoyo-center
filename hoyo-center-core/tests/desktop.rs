@@ -62,6 +62,11 @@ async fn system_notification_delivered_once_and_click_routes_to_game() -> Result
         tokio::task::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(2)))
             .await??;
     assert!(matches!(action,Action::Open(Some(code)) if code=="hyg"));
+    hoyo_center_core::launch::headless::notify("hyg", "正在启动游戏").await;
+    assert_eq!(
+        service.messages.lock().unwrap().last(),
+        Some(&("星布谷地".into(), "正在启动游戏".into()))
+    );
     Ok(())
 }
 #[test]

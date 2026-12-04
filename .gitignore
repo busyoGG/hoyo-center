@@ -18,6 +18,7 @@
 # Build artifacts and executable backups
 /gui/target/
 /target/
+/dist/
 /task-results/
 /repair-plans/
 /hoyodown

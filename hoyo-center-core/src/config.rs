@@ -39,6 +39,18 @@ pub fn info(code: &str) -> Result<(&'static str, &'static str, &'static str)> {
 }
 impl Config {
     pub fn load(root: PathBuf) -> Result<Self> {
+        let config = Self::load_existing(root)?;
+        if !config.games_file.exists() {
+            let entries: Vec<_> = GAMES
+                .iter()
+                .map(|(code, name, _, _)| json!({"code":code,"name":name,"dir":"","config":""}))
+                .collect();
+            crate::filesystem::atomic_json(&config.games_file, &json!(entries))?;
+        }
+        Ok(config)
+    }
+    /// Read configuration without creating a default game list.
+    pub fn load_existing(root: PathBuf) -> Result<Self> {
         let root = fs::canonicalize(root)?;
         let p = root.join("config.json");
         let v: Value = if p.exists() {
@@ -86,13 +98,6 @@ impl Config {
             backup: v["backupConfig"].as_bool().unwrap_or(true),
             root,
         };
-        if !config.games_file.exists() {
-            let entries: Vec<_> = GAMES
-                .iter()
-                .map(|(code, name, _, _)| json!({"code":code,"name":name,"dir":"","config":""}))
-                .collect();
-            crate::filesystem::atomic_json(&config.games_file, &json!(entries))?;
-        }
         Ok(config)
     }
     pub fn entries(&self) -> Result<Vec<Value>> {

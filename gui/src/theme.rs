@@ -79,7 +79,7 @@ impl Theme {
             0x30405a => 0xdde5ef,            // large panel outline
             0x111b2b => 0xc9d6e8,            // sidebar: distinct blue-gray against the light page
             0x162234 => 0xffffff,            // surfaces
-            0x22374a => 0xd5e7ee,            // selected game
+            0x22374a => 0xa6ded0,            // selected game
             0x172e34 => 0xe3f4ee,            // update / install
             0x231e37 => 0xeee8fa,            // predownload
             0x343045 => 0xeee8fa,            // confirmation

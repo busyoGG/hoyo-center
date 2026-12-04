@@ -3,7 +3,8 @@
 //! naturally into the page and title area.
 use gpui::{IntoElement, PathBuilder, Styled, canvas, point, px, rgb};
 
-pub(crate) const CORNER_EXTENT: f32 = 72.;
+pub(crate) const CORNER_EXTENT: f32 = 24.;
+pub(crate) const PANEL_CORNER_EXTENT: f32 = 48.;
 const SEGMENTS: usize = 96;
 
 fn corner_curve(extent: f32) -> Vec<(f32, f32)> {
@@ -26,17 +27,30 @@ fn corner_curve(extent: f32) -> Vec<(f32, f32)> {
 }
 
 pub fn corner_mask(background: u32) -> impl IntoElement {
+    mask(background, CORNER_EXTENT, false)
+}
+
+// GPUI overflow masks are rectangular. Keep this overlay outside the scroll
+// container so all four panel corners stay covered while content moves.
+pub fn panel_corner_mask(background: u32) -> impl IntoElement {
+    mask(background, PANEL_CORNER_EXTENT, true)
+}
+
+fn mask(background: u32, radius: f32, all_corners: bool) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
             let width = f32::from(bounds.size.width);
             let height = f32::from(bounds.size.height);
-            let extent = CORNER_EXTENT.min(width / 2.).min(height / 2.);
+            let extent = radius.min(width / 2.).min(height / 2.);
             if extent <= 0. {
                 return;
             }
             let curve = corner_curve(extent);
-            for (right, bottom) in [(false, false), (true, false)] {
+            for (right, bottom) in [(false, false), (true, false), (false, true), (true, true)] {
+                if bottom && !all_corners {
+                    continue;
+                }
                 let transform = |x, y| {
                     bounds.origin
                         + point(

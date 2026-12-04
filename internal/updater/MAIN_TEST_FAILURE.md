@@ -1,0 +1,1 @@
+Main test run 12:11: TestOfficialPredownloadInstallRepairUpdate updater_test.go:268 fails invented next predownload. Please complete your test fix. We need doc exact system native dependencies if cgo used in launch (libyaml/sqlite), no unnecessary claims no-cgo root README main will update. Main owns integration/build docs. Ensure license for copied zstd preserved.

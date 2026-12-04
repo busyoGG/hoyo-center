@@ -1,6 +1,8 @@
 use super::*;
 fn view() -> Updater {
     Updater {
+        account: account_ui::AccountUi::default(),
+        launch: launch_ui::LaunchUi::default(),
         root: PathBuf::new(),
         exit_confirming: false,
         exit_requested: false,

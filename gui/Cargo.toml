@@ -6,6 +6,11 @@ license = "MIT"
 publish = false
 
 [dependencies]
+chrono = "0.4"
+qrcode = { version = "0.14", default-features = false }
+unicode-segmentation = "1"
+shell-words = "1"
+anyhow = "1"
 hoyo-center-core = { path = "../hoyo-center-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 gpui = { version = "=0.2.2", features = ["keep-alive"] }

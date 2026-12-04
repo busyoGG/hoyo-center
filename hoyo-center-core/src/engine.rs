@@ -218,6 +218,30 @@ impl Engine {
         }
     }
     pub async fn execute(&self, command: Command, sink: Sink) -> Result<Vec<Event>> {
+        let blocks_launch = matches!(
+            command.operation,
+            Operation::Apply
+                | Operation::SetPath
+                | Operation::InstallApply
+                | Operation::InstallRetry
+                | Operation::RepairCheck
+                | Operation::RepairApply
+        );
+        let _game_guard = if blocks_launch {
+            let code = command.code.as_deref().unwrap_or("");
+            let guard = crate::launch::reserve_game(code)?;
+            let manager = crate::launch::LaunchManager::default();
+            // Do not require systemd for updater-only users without launch history.
+            if manager
+                .latest(code)?
+                .is_some_and(|s| s.state.active() || s.state == crate::launch::LaunchState::Unknown)
+            {
+                manager.require_idle(code).await?;
+            }
+            Some(guard)
+        } else {
+            None
+        };
         let _guard = if command.operation.writes()
             || matches!(
                 command.operation,
