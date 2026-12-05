@@ -56,6 +56,13 @@ def main():
     if not states:
         sys.exit("capture has no graphics pipeline states")
 
+    pair_roots = {}
+    for rec in states:
+        r = rec.get("root")
+        if r and r != "0000000000000000" and roots.get(r):
+            pair_roots.setdefault((rec.get("vs"), rec.get("ps")), r)
+    recovered = 0
+
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     code_dir = out / "dxbc"
@@ -71,7 +78,17 @@ def main():
         skipped[reason] = skipped.get(reason, 0) + 1
 
     for rec in states:
-        key = (rec.get("root"), rec.get("vs"), rec.get("ps"), rec.get("ds"), rec.get("hs"),
+        # The root signature is a function of the (VS, PS) shader pair, verified against
+        # 308 captured pipelines (99 pairs, one root each). If this pipeline's blob was
+        # not logged, reuse the root captured for the same pair instead of dropping it.
+        root_hex = rec.get("root")
+        if not root_hex or root_hex == "0000000000000000" or not roots.get(root_hex):
+            alt = pair_roots.get((rec.get("vs"), rec.get("ps")))
+            if alt:
+                rec = dict(rec, root=alt)
+                root_hex = alt
+                recovered += 1
+        key = (root_hex, rec.get("vs"), rec.get("ps"), rec.get("ds"), rec.get("hs"),
                rec.get("gs"), tuple(rec.get("rt") or ()), rec.get("dsv"), rec.get("samples"),
                json.dumps(rec.get("blend")), rec.get("cull"), rec.get("front"),
                json.dumps(rec.get("depth")), json.dumps(rec.get("il")), rec.get("topo"),
@@ -83,10 +100,6 @@ def main():
 
         if rec.get("hr", 0) != 0:
             drop("engine-create-failed")
-            continue
-        root_hex = rec.get("root")
-        if not root_hex or root_hex == "0000000000000000":
-            drop("root-signature-not-captured")
             continue
         blob = roots.get(root_hex)
         if not blob:
@@ -194,7 +207,7 @@ def main():
     }
     (out / "graphics.json").write_text(json.dumps(evidence, indent=1, sort_keys=True))
     print(json.dumps({"captured_states": captured, "emitted": len(lines), "skipped": skipped,
-                      "code": len(code), "roots": len(root_files), "broken_lines": broken}, indent=1))
+                      "code": len(code), "roots": len(root_files), "broken_lines": broken, "recovered_roots": recovered}, indent=1))
 
 
 if __name__ == "__main__":
