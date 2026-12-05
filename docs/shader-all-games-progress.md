@@ -649,4 +649,6 @@ RTPSO 创建即失败 → hit group collection 大量缺失 → SBT 准备失败
 - 对照（可写单文件新缓存）：RESULT total=83 failed=0，新建 10 个缓存文件 —— 探针确实在编译、驱动确实在记。
 - 游戏侧挂载（只读库）：RESULT total=83 failed=0，新建 0、变化 0 —— 83 条全部由只读库供给，没有任何写入。
 
+图形库（23 条）同样跑了一遍：对照新建 10 个缓存文件，游戏侧挂载 RESULT total=23 failed=0，只读根下只多出两份 Mesa 记账索引（mesa_shader_cache_db/index、radv_builtin_shaders/index），没有任何 shader／pipeline 条目新增。
+
 未证明的只剩一件：真正启动 ZenlessZoneZero.exe 读这份库（需用户同意后做）。用户现有 Mesa 缓存目录未被写入。
