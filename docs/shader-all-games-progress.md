@@ -616,3 +616,25 @@ RTPSO 创建即失败 → hit group collection 大量缺失 → SBT 准备失败
 星布谷地 9,992／绝区零图形 23／绝区零计算 83）的 6 份库文件哈希全部一致、state=ready、enabled=false。
 一台旧 schema（identity version 2，崩坏3 8.8.0）的重复库 `11bca76a91c3` 已移出默认缓存根至 `shader-research/superseded/`，
 界面不再显示重复行。
+
+## 2026-12-06 第三方方案核对：SCSKiller（GPL-3，只读参考，未引入任何代码）
+
+来源：github.com/BlueHeisenberg/SCSKiller（Windows 原生，4.9k★）与其 Linux 非官方移植 Shaderless。读取方式为只读）；
+**未复制其代码，仅记录公开技术事实**，避免把 GPL-3 组件混入本项目。
+
+对本项目直接有用的四条事实：
+
+1. **Unity DX12 静态拿不到根签名，业界结论与我们一致。** 其 `UnityReader` 注释原文：Unity 的 d3d11 平台 blob 同时被
+   DX11／DX12 播放器使用，「No root signatures ship (Unity builds them at run time): DX12 needs a recording」。
+   其 `plan-rules.json`（根签名重建规则表）没有任何 Unity 条目。也就是说：市面最成熟的工具对 Unity D3D12 也只做
+   「静态列 shader + 运行时录制管线」，与我们采用的路线相同。此前那条「静态挖格式」可以彻底收口。
+2. **Mesa 的缓存键是内容 + 驱动 build，不含 exe 名**（原文：`MesaLinux` 一节「Mesa keys its cache on content and the
+   driver build, so the warm and the game take the same variables」）。这解释了为什么我们的 `hoyo_pairs.foz` 由
+   `compile_graphics.exe` 生成、却能被游戏进程读取；也说明驱动 build 变化必须让库失效——我们身份键已含驱动。
+3. **vkd3d-proton 自己的翻译缓存文件名可能带 exe 名**（原文：`vkd3d-proton.<exe name>.cache` 位于
+   `VKD3D_SHADER_CACHE_PATH`）。本项目实测该版本的绝区零写出的是不带前缀名的 `vkd3d-proton.cache`／
+   `.cache.write`，故现有对账方法成立；但换 vkd3d-proton 版本后必须重新确认这一点，否则「启用」时文件可能对不上名。
+4. **AMD 侧细节（Windows 驱动）**：其 D3D12 缓存按阶段、非状态无关，且用「创建耗时 < 3 ms 判为命中」；
+   Mesa/RADV 走的是内容键，与本项目判据（缓存零新增写入）一致，我们的判据更严格，无需改动。
+
+结论：不引入第三方组件；绝区零图形继续按「抓取 + 归档 + 真值对账」推进，静态一侧已无剩余可行路径。
