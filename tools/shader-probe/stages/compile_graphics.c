@@ -120,11 +120,17 @@ int main(int argc,char**argv){
    else if(!strncmp(tok,"dw=",3))g_depth.DepthWriteMask=strtoul(tok+3,NULL,10)?D3D12_DEPTH_WRITE_MASK_ALL:D3D12_DEPTH_WRITE_MASK_ZERO;
    else if(!strncmp(tok,"dcmp=",5))g_depth.DepthFunc=(D3D12_COMPARISON_FUNC)cmp(strtoul(tok+5,NULL,10));
    else if(!strncmp(tok,"blend=",6)){
-    char*s=tok+6;unsigned v[8]={0};int i=0;while(*s&&i<8){v[i++]=(unsigned)strtoul(s,&s,10);if(*s==',')s++;}
-    if(i==8){D3D12_RENDER_TARGET_BLEND_DESC*b=&g_blend[g_nblend++];b->BlendEnable=v[0]!=0;
+    /* One token carries every render target: groups of eight numbers, one group per RT. */
+    char*s=tok+6;
+    while(*s&&g_nblend<8){
+     unsigned v[8]={0};int i=0;
+     while(*s&&i<8){v[i++]=(unsigned)strtoul(s,&s,10);if(*s==',')s++;}
+     if(i<8)break;
+     D3D12_RENDER_TARGET_BLEND_DESC*b=&g_blend[g_nblend++];b->BlendEnable=v[0]!=0;
      b->SrcBlend=(D3D12_BLEND)blend_factor(v[1]);b->DestBlend=(D3D12_BLEND)blend_factor(v[2]);b->BlendOp=(D3D12_BLEND_OP)blend_op(v[3]);
      b->SrcBlendAlpha=(D3D12_BLEND)blend_factor(v[4]);b->DestBlendAlpha=(D3D12_BLEND)blend_factor(v[5]);b->BlendOpAlpha=(D3D12_BLEND_OP)blend_op(v[6]);
-     b->RenderTargetWriteMask=(UINT8)v[7];}
+     b->RenderTargetWriteMask=(UINT8)v[7];
+    }
    }
    else if(!strncmp(tok,"il=",3)){
     char*s=tok+3;
@@ -135,11 +141,13 @@ int main(int argc,char**argv){
      idx=(unsigned)strtoul(s,&s,10);if(*s==':')s++;
      fmt=(unsigned)strtoul(s,&s,10);if(*s==':')s++;
      slot=(unsigned)strtoul(s,&s,10);if(*s==':')s++;
-     off=(unsigned)strtoul(s,&s,10);if(*s==',')s++;
+     off=(unsigned)strtoul(s,&s,10);
+     unsigned cls=0,rate=0;if(*s==':'){s++;cls=(unsigned)strtoul(s,&s,10);if(*s==':'){s++;rate=(unsigned)strtoul(s,&s,10);}}
+     if(*s==',')s++;
      strncpy(g_sem[g_nil],name,63);
      D3D12_INPUT_ELEMENT_DESC*e=&g_il[g_nil++];
      e->SemanticName=g_sem[g_nil-1];e->SemanticIndex=idx;e->Format=(DXGI_FORMAT)fmt;e->InputSlot=slot;e->AlignedByteOffset=off;
-     e->InputSlotClass=D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;e->InstanceDataStepRate=0;
+     e->InputSlotClass=(D3D12_INPUT_CLASSIFICATION)cls;e->InstanceDataStepRate=rate;
     }
    }
    else if(!strncmp(tok,"topo=",5))g_tology=(D3D12_PRIMITIVE_TOPOLOGY_TYPE)strtoul(tok+5,NULL,10);

@@ -98,7 +98,16 @@ def main():
             continue
         stages = {}
         missing = False
-        for stage in ("vs", "ps", "ds", "hs", "gs"):
+        for stage in ("hs", "ds", "gs"):
+            digest = rec.get(stage)
+            if digest and digest != "0000000000000000":
+                missing = None
+                break
+        if missing is None:
+            drop("tessellation-stage-unverified")
+            continue
+        missing = False
+        for stage in ("vs", "ps"):
             digest = rec.get(stage)
             if not digest or digest == "0000000000000000":
                 continue
@@ -114,9 +123,6 @@ def main():
             drop("missing-vs-or-ps")
             continue
         il = rec.get("il") or []
-        if any(int(el[5]) != 0 for el in il):
-            drop("per-instance-input-layout")
-            continue
 
         fields = {}
         fields["rt"] = ",".join(str(f) for f in rt)
@@ -138,8 +144,8 @@ def main():
         if rec.get("topo") is not None:
             fields["topo"] = str(rec["topo"])
         for el in il:
-            name, idx, fmt, slot, off = el[0], el[1], el[2], el[3], el[4]
-            fields.setdefault("_il", []).append("%s:%s:%s:%s:%s" % (name, idx, fmt, slot, off))
+            name, idx, fmt, slot, off, cls, rate = el[0], el[1], el[2], el[3], el[4], el[5], el[6]
+            fields.setdefault("_il", []).append("%s:%s:%s:%s:%s:%s:%s" % (name, idx, fmt, slot, off, cls, rate))
         for stage, src in stages.items():
             digest = sha256_file(src)
             if digest not in code:
@@ -154,11 +160,11 @@ def main():
 
         order = ["rt", "ds", "samples", "cull", "front", "dt", "dw", "dcmp", "st", "a2c", "ibl", "topo"]
         rendered = ["%s=%s" % (k, fields[k]) for k in order if k in fields]
-        for blend in rec.get("blend") or []:
-            rendered.append("blend=" + ",".join(str(int(x)) for x in blend[:8]))
+        if rec.get("blend"):
+            rendered.append("blend=" + ",".join(str(int(x)) for blend in rec["blend"] for x in blend[:8]))
         if "_il" in fields:
             rendered.append("il=" + ",".join(fields["_il"]))
-        for stage in ("vs", "ps", "ds", "hs", "gs"):
+        for stage in ("vs", "ps"):
             if stage in fields:
                 rendered.append("%s=%s" % (stage, fields[stage]))
         rendered.append("rs=" + fields["rs"])
