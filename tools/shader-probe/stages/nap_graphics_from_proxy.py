@@ -51,6 +51,8 @@ def main():
     ap.add_argument("--wineprefix", default="/home/busyo/.local/state/hoyo-center/shader-research/nap-d3d12-proxy/prefix", type=pathlib.Path)
     ap.add_argument("--hoyo-center", default=str(pathlib.Path.home() / ".local/bin/hoyo-center"))
     ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--merge", action="store_true",
+                    help="append this capture into an existing archive instead of replacing it")
     args = ap.parse_args()
 
     stages_dir = pathlib.Path(__file__).resolve().parent
@@ -58,9 +60,11 @@ def main():
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
 
-    conv = subprocess.run(["python3", str(converter), "--log", str(args.log),
-                           "--dumps", str(args.dumps), "--out", str(out)],
-                          capture_output=True, text=True)
+    conv_cmd = ["python3", str(converter), "--log", str(args.log),
+                "--dumps", str(args.dumps), "--out", str(out)]
+    if args.merge:
+        conv_cmd.append("--merge")
+    conv = subprocess.run(conv_cmd, capture_output=True, text=True)
     if conv.returncode != 0:
         sys.exit("archive build failed: " + conv.stderr.strip())
     built = json.loads(conv.stdout)

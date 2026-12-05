@@ -587,3 +587,10 @@ RTPSO 创建即失败 → hit group collection 大量缺失 → SBT 准备失败
 - 结构结论：根签名 = VS 部分 + PS 部分。param0 可见性为 VERTEX、只由 VS 决定；param1（srv+cbv）与 param2（sampler）可见性为 ALL、只由 PS 决定。29 个 VS 各自对应唯一 VS 部分、37 个 PS 各自对应唯一 PS 部分，冲突数均为 0。
 - 表内计数随 shader 变化（srv 最多 24、sampler 最多 16、cbv 最多 5、uav 最多 3），不是固定模板。
 - 静态全量推导仍未证成：需要从 DXIL 元数据读出每条 shader 的绑定计数，llvm-dis 拒绝 DXIL 的 LLVM 3.7 bitcode，PSV0 的资源表布局还没解码。
+
+## 绝区零抓取增量合并与着色器资源可见性（离线）
+
+- build_graphics_archive_from_proxy.py 新增 --merge：把新一局的抓取并入已有归档，保留 dxbc/ 目录，去重后输出 added 计数；无新增时证据文件与合并前逐字节一致，库身份不会白变。
+- nap_graphics_from_proxy.py 新增 --merge 透传，一条命令即可「再抓一局 → 并入同一归档 → 校验 → 冷编译 → 热复用」。
+- 离线实测：先从真实日志生成 173 行归档，截断到 50 行模拟旧归档，再 --merge → emitted=173、added=123，graphics.txt 与全新构建完全一致；--check-archive 通过（Lines=173、Files=125、ps/vs 各 173）。
+- 顺带确认：VKD3D_SHADER_DUMP_PATH 能拿到 vkd3d 的 SPIR-V 与根签名转储；PS 的 SPIR-V 里资源是 DescriptorSet 0 的普通描述符变量（带 heap 槽位），因此「某条 shader 用了多少资源」是可机械统计的，为继续验证「根签名能否由 shader 静态推导」提供了入口。

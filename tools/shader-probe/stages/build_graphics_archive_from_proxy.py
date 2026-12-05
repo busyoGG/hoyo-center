@@ -35,6 +35,8 @@ def main():
     ap.add_argument("--log", required=True, type=pathlib.Path)
     ap.add_argument("--dumps", required=True, type=pathlib.Path)
     ap.add_argument("--out", required=True, type=pathlib.Path)
+    ap.add_argument("--merge", action="store_true",
+                    help="append into an existing archive instead of replacing it")
     args = ap.parse_args()
 
     roots, states, broken = {}, [], 0
@@ -66,8 +68,12 @@ def main():
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     code_dir = out / "dxbc"
-    shutil.rmtree(code_dir, ignore_errors=True)
-    code_dir.mkdir(parents=True)
+    old_lines = []
+    if args.merge and (out / "graphics.txt").exists():
+        old_lines = [line for line in (out / "graphics.txt").read_text().splitlines() if line]
+    else:
+        shutil.rmtree(code_dir, ignore_errors=True)
+    code_dir.mkdir(parents=True, exist_ok=True)
 
     code, root_files, lines = {}, {}, []
     skipped = {}
@@ -191,6 +197,15 @@ def main():
     if sum(skipped.values()) != captured - len(lines):
         sys.exit("uncovered counts do not add up after dedup")
 
+    added = len(lines)
+    if old_lines:
+        lines = sorted(set(lines) | set(old_lines))
+        added = len(lines) - len(set(old_lines))
+
+    if args.merge and added:
+        evidence_extra = {"added": added}
+    else:
+        evidence_extra = {}
     log_text = args.log.read_text()
     text = "\n".join(lines) + "\n"
     (out / "graphics.txt").write_text(text)
@@ -204,6 +219,7 @@ def main():
         "code": code,
         "roots": root_files,
         "lines_sha256": sha256_bytes(text.encode()),
+        **evidence_extra,
     }
     (out / "graphics.json").write_text(json.dumps(evidence, indent=1, sort_keys=True))
     print(json.dumps({"captured_states": captured, "emitted": len(lines), "skipped": skipped,
