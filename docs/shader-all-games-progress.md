@@ -638,3 +638,15 @@ RTPSO 创建即失败 → hit group collection 大量缺失 → SBT 准备失败
    Mesa/RADV 走的是内容键，与本项目判据（缓存零新增写入）一致，我们的判据更严格，无需改动。
 
 结论：不引入第三方组件；绝区零图形继续按「抓取 + 归档 + 真值对账」推进，静态一侧已无剩余可行路径。
+
+## 2026-12-06 启动读库路径离线验证（不启动游戏）
+
+用真实 Mesa 走了一遍「启用后游戏读库」的那条路径，证据 shader-research/mount-read-path-proof.json：
+
+- 按 shader.PlanMount 的同一命名把发布库（绝区零计算 83 条）拷成只读副本 hoyo_KEY.foz 与 hoyo_KEY_idx.foz，
+  设置 MESA_SHADER_CACHE_DIR ＋ MESA_DISK_CACHE_DATABASE=1 ＋ MESA_DISK_CACHE_COMBINE_RW_WITH_RO_FOZ=1 ＋
+  MESA_DISK_CACHE_READ_ONLY_FOZ_DBS=hoyo_KEY。
+- 对照（可写单文件新缓存）：RESULT total=83 failed=0，新建 10 个缓存文件 —— 探针确实在编译、驱动确实在记。
+- 游戏侧挂载（只读库）：RESULT total=83 failed=0，新建 0、变化 0 —— 83 条全部由只读库供给，没有任何写入。
+
+未证明的只剩一件：真正启动 ZenlessZoneZero.exe 读这份库（需用户同意后做）。用户现有 Mesa 缓存目录未被写入。
