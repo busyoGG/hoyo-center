@@ -1,3 +1,4 @@
+#include <initguid.h>
 // Graphics PSO probe: rebuilds only runtime-observed states (RTV/DSV formats, layout, blend, cull, depth).
 #define COBJMACROS
 #include <windows.h>
@@ -6,7 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <initguid.h>
 
 typedef HRESULT (WINAPI *create_device_fn)(IUnknown*,D3D_FEATURE_LEVEL,REFIID,void**);
 typedef HRESULT (WINAPI *deserialize_fn)(const void*,SIZE_T,REFIID,void**);
@@ -18,7 +18,8 @@ static D3D12_PRIMITIVE_TOPOLOGY_TYPE g_tology=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIA
 static D3D12_RASTERIZER_DESC g_raster;
 static D3D12_DEPTH_STENCIL_DESC g_depth={0};
 static D3D12_RENDER_TARGET_BLEND_DESC g_blend[8]; static unsigned g_nblend;
-static D3D12_INPUT_ELEMENT_DESC g_il[32]; static unsigned g_nil;
+static D3D12_INPUT_ELEMENT_DESC g_il[32];
+static unsigned char g_desc[1024];static size_t g_desc_len; static unsigned g_nil;
 static char g_sem[32][64];
 static char g_rs_path[1024];
 
@@ -107,7 +108,7 @@ int main(int argc,char**argv){
   line[strcspn(line,"\r\n")]=0;
   if(!line[0]||line[0]=='#')continue;
   char *vs=NULL,*ps=NULL;const char *rswrite=NULL;unsigned srvs=0,cbvs=0,samplers=0,uavs=0;
-  g_nrt=0;g_ds=DXGI_FORMAT_UNKNOWN;g_samples=1;g_nil=0;g_nblend=0;g_a2c=0;g_ibl=0;
+  g_desc_len=0;g_nrt=0;g_ds=DXGI_FORMAT_UNKNOWN;g_samples=1;g_nil=0;g_nblend=0;g_a2c=0;g_ibl=0;
   memset(&g_raster,0,sizeof(g_raster));g_raster.FillMode=D3D12_FILL_MODE_SOLID;g_raster.CullMode=D3D12_CULL_MODE_NONE;g_raster.FrontCounterClockwise=0;g_raster.DepthClipEnable=1;
   memset(&g_depth,0,sizeof(g_depth));g_depth.DepthEnable=1;g_depth.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;g_depth.DepthFunc=D3D12_COMPARISON_FUNC_LESS;g_depth.StencilEnable=0;
   for(char *tok=strtok(line,";");tok;tok=strtok(NULL,";")){
@@ -164,6 +165,7 @@ int main(int argc,char**argv){
    else if(!strncmp(tok,"rs=",3))strncpy(g_rs_path,tok+3,sizeof(g_rs_path)-1);
    else if(!strncmp(tok,"root=",5)){sscanf(tok+5,"%u,%u,%u,%u",&srvs,&cbvs,&samplers,&uavs);}
    else if(!strncmp(tok,"rswrite=",8))rswrite=tok+8;
+   else if(!strncmp(tok,"desc=",5)){const char*h=tok+5;size_t k=0;g_desc_len=0;while(h[0]&&h[1]&&k<sizeof g_desc){unsigned hi=(unsigned)(h[0]>96?h[0]-87:(h[0]>64?h[0]-55:h[0]-48));unsigned lo=(unsigned)(h[1]>96?h[1]-87:(h[1]>64?h[1]-55:h[1]-48));g_desc[k++]=(unsigned char)(hi*16+lo);h+=2;}g_desc_len=k;}
    else if(!strncmp(tok,"vs=",3))vs=tok+3;
    else if(!strncmp(tok,"ps=",3))ps=tok+3;
   }
@@ -175,14 +177,19 @@ int main(int argc,char**argv){
   void *vcode=NULL,*pcode=NULL;long vn=0,pn=0;
   if(!load(vs,&vcode,&vn)||!load(ps,&pcode,&pn)){failed++;fprintf(stderr,"GRAPHICS SKIP unreadable\n");continue;}
   D3D12_GRAPHICS_PIPELINE_STATE_DESC d={0};
-  d.pRootSignature=root;d.VS.pShaderBytecode=vcode;d.VS.BytecodeLength=vn;d.PS.pShaderBytecode=pcode;d.PS.BytecodeLength=pn;
+  
   d.BlendState.AlphaToCoverageEnable=g_a2c?TRUE:FALSE;d.BlendState.IndependentBlendEnable=(g_ibl||g_nblend>1)?TRUE:FALSE;
   for(unsigned i=0;i<8;i++)d.BlendState.RenderTarget[i]=(i<g_nblend)?g_blend[i]:(D3D12_RENDER_TARGET_BLEND_DESC){0,D3D12_BLEND_ZERO,D3D12_BLEND_ZERO,D3D12_BLEND_OP_ADD,D3D12_BLEND_ZERO,D3D12_BLEND_ZERO,D3D12_BLEND_OP_ADD,0xF};
   d.SampleMask=UINT_MAX;d.RasterizerState=g_raster;d.DepthStencilState=g_depth;
-  d.InputLayout.pInputElementDescs=g_nil?g_il:NULL;d.InputLayout.NumElements=g_nil;
+  
   d.IBStripCutValue=D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;d.PrimitiveTopologyType=g_tology;
   d.NumRenderTargets=g_nrt;for(unsigned i=0;i<g_nrt;i++)d.RTVFormats[i]=g_rt[i];
   d.DSVFormat=g_ds;d.SampleDesc.Count=g_samples;d.SampleDesc.Quality=0;d.NodeMask=0;d.Flags=D3D12_PIPELINE_STATE_FLAG_NONE;
+  /* desc= carries the whole pipeline desc (pointer fields zeroed) so every field
+     feeding the vkd3d-proton cache key is reproduced exactly. */
+  if(g_desc_len==sizeof d)memcpy(&d,g_desc,sizeof d);
+  d.pRootSignature=root;d.VS.pShaderBytecode=vcode;d.VS.BytecodeLength=vn;d.PS.pShaderBytecode=pcode;d.PS.BytecodeLength=pn;
+  d.InputLayout.pInputElementDescs=g_nil?g_il:NULL;d.InputLayout.NumElements=g_nil;
   ID3D12PipelineState *pipeline=NULL;
   hr=ID3D12Device_CreateGraphicsPipelineState(device,&d,&IID_ID3D12PipelineState,(void**)&pipeline);
   total++;failed+=FAILED(hr);

@@ -186,6 +186,8 @@ def main():
         for stage in ("vs", "ps"):
             if stage in fields:
                 rendered.append("%s=%s" % (stage, fields[stage]))
+        if rec.get("desc"):
+            rendered.append("desc=" + rec["desc"])  # exact pipeline desc, key-faithful
         rendered.append("rs=" + fields["rs"])
         lines.append(";".join(rendered))
 
