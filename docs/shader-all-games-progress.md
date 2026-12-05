@@ -602,3 +602,17 @@ RTPSO 创建即失败 → hit group collection 大量缺失 → SBT 准备失败
 - 早期「由引擎规则静态推导根签名」的 354 条计算库：整批复跑写出 55992 字节新条目；逐条二分判定 **命中 64 / 未命中 290**（687 批）。该库不随交付发布，覆盖口径已从 354 改为 21（见 `docs/shader-coverage-report.md`）。
 - 负向对照：空缓存播 3 条会产生写入，判据「有写入＝未命中」成立。
 - SPIR-V 侧无法反推根签名资源数量：vkd3d-proton 把根签名压成 descriptor heap 形式，`.spv` 里只有 14 个 `OpVariable`、无 image/sampler 类型，per-resource 描述符不存在（与既有结论一致）。
+
+## 2026-12-06 崩坏3「未命中」结案与发布库完整性
+
+验证契约点名的「崩坏3 全量验证出现缓存未命中」已结案，证据 `shader-research/bh3-miss-closure.json`：
+
+- 已发布的崩坏3 库 `54e3ad4dfd22-run-87670355`（15,790 项）自带 `verification-round-1.json`：494 批全部 Complete、
+  hits 70,740、**misses 0、missed_batches 0**。
+- 契约里的未命中属于被否决的 round-1 运行（13,468 项、377 未命中、`usable=false`，从未发布）
+  以及其中间修复快照（5 处未命中）。它们不是当前库。
+
+同时重跑 `shader-research/published-library-integrity-check.json`：6 份发布库（原神 104,119／星铁 28,642／崩坏3 15,790／
+星布谷地 9,992／绝区零图形 23／绝区零计算 83）的 6 份库文件哈希全部一致、state=ready、enabled=false。
+一台旧 schema（identity version 2，崩坏3 8.8.0）的重复库 `11bca76a91c3` 已移出默认缓存根至 `shader-research/superseded/`，
+界面不再显示重复行。
