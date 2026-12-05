@@ -579,3 +579,11 @@ RTPSO 创建即失败 → hit group collection 大量缺失 → SBT 准备失败
 - 结论：根签名是 (VS,PS) 的确定函数。对已抓到的配对可直接复用根签名，无需二分反推。
 - build_graphics_archive_from_proxy.py 增加配对复用：某条管线缺根签名 blob 时，用同 (VS,PS) 已抓到的根签名补齐，输出 recovered_roots 计数。合成用例 recovered=1 通过；真实本轮抓取 recovered=0（108 条缺 blob 的状态，其配对本身也没抓到过 blob），如实保留为缺口。
 - 根签名 blob 均为 208 字节 DXBC+RTS0 容器，内容为偏移式序列化（首个字段后跟偏移表），与标准 D3D12_ROOT_SIGNATURE_DESC 平铺布局不一致；因此「按 shader 寄存器用量静态推导根签名」的规则尚未解码出来，属于未证成项。
+
+## 绝区零根签名结构解码（离线，原装 vkd3d 反序列化）
+
+- 新工具 tools/shader-probe/stages/rsdump.c：调用原装 d3d12.dll 的 D3D12CreateRootSignatureDeserializer，把抓到的序列化 blob 还原成描述并打印。
+- 51 个抓到的根签名 blob 全部反序列化成功（0 失败），证据 nap-d3d12-proxy/nap-rootsig-descriptors.json 与 .txt。
+- 结构结论：根签名 = VS 部分 + PS 部分。param0 可见性为 VERTEX、只由 VS 决定；param1（srv+cbv）与 param2（sampler）可见性为 ALL、只由 PS 决定。29 个 VS 各自对应唯一 VS 部分、37 个 PS 各自对应唯一 PS 部分，冲突数均为 0。
+- 表内计数随 shader 变化（srv 最多 24、sampler 最多 16、cbv 最多 5、uav 最多 3），不是固定模板。
+- 静态全量推导仍未证成：需要从 DXIL 元数据读出每条 shader 的绑定计数，llvm-dis 拒绝 DXIL 的 LLVM 3.7 bitcode，PSV0 的资源表布局还没解码。
