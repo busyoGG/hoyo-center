@@ -594,3 +594,11 @@ RTPSO 创建即失败 → hit group collection 大量缺失 → SBT 准备失败
 - nap_graphics_from_proxy.py 新增 --merge 透传，一条命令即可「再抓一局 → 并入同一归档 → 校验 → 冷编译 → 热复用」。
 - 离线实测：先从真实日志生成 173 行归档，截断到 50 行模拟旧归档，再 --merge → emitted=173、added=123，graphics.txt 与全新构建完全一致；--check-archive 通过（Lines=173、Files=125、ps/vs 各 173）。
 - 顺带确认：VKD3D_SHADER_DUMP_PATH 能拿到 vkd3d 的 SPIR-V 与根签名转储；PS 的 SPIR-V 里资源是 DescriptorSet 0 的普通描述符变量（带 heap 槽位），因此「某条 shader 用了多少资源」是可机械统计的，为继续验证「根签名能否由 shader 静态推导」提供了入口。
+
+## 绝区零计算侧缓存键对账（离线，新增判据）
+
+- 新工具 `tools/shader-probe/stages/nap_compute_cache_oracle.py`：把游戏自身的 `vkd3d-proton.cache` 播种到独立缓存目录，用原装 vkd3d-proton 跑一批程序，出现 `*.cache.write` 即该批至少有一条未命中；对未命中的批做二分，直到定位到具体条目。复用单个 Xvfb（`--display`），单批约 0.8 秒。
+- 抓取得到的 21 条真实根签名计算归档：**21 条全部命中、0 新增写入**（1 批收敛）。
+- 早期「由引擎规则静态推导根签名」的 354 条计算库：整批复跑写出 55992 字节新条目；逐条二分判定 **命中 64 / 未命中 290**（687 批）。该库不随交付发布，覆盖口径已从 354 改为 21（见 `docs/shader-coverage-report.md`）。
+- 负向对照：空缓存播 3 条会产生写入，判据「有写入＝未命中」成立。
+- SPIR-V 侧无法反推根签名资源数量：vkd3d-proton 把根签名压成 descriptor heap 形式，`.spv` 里只有 14 个 `OpVariable`、无 image/sampler 类型，per-resource 描述符不存在（与既有结论一致）。
