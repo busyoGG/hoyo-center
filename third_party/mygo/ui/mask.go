@@ -270,7 +270,9 @@ func (rt *engine) clipMask(f *flatPath, x0, y0 float32, w, h int) *scene.Image {
 	fillMask(z, f, cov, w)
 	pix := make([]byte, 4*n)
 	for i, a := range cov {
-		pix[4*i+3] = a
+		// Premultiplied white: usable both as an alpha clip and as tinted
+		// coverage drawing without allocating another copy of the mask.
+		pix[4*i], pix[4*i+1], pix[4*i+2], pix[4*i+3] = a, a, a, a
 	}
 	img := scene.NewImageRGBA(w, h, pix)
 	rt.keepMask(key, img)

@@ -118,6 +118,24 @@ func (p *Painter) superellipseOp(op scene.Op) bool {
 	path.flatten(f, 1)
 	saved := p.clip
 	p.pushPathClip(f)
+	// A solid shape is already a coverage image. Tint that image instead of
+	// nesting another clip inside the window's rounded content pane.
+	// Otherwise scrolling recomputes the product of both masks on the CPU.
+	if op.Kind == scene.OpFill && op.Paint == scene.PaintSolid && !op.BorderPaint && !op.Dashed && op.Wide == 0 {
+		p.superellipseFill(op, saved)
+		if scene.HasBorder(op.Border) {
+			inner, in := scene.InnerRadii(op.Rect, shape.Extents, op.Border)
+			ring := shape.Path()
+			q := (SuperellipseRect{Rect: Rect{inner.X, inner.Y, inner.W, inner.H}, Extents: in}).Path()
+			ring.cmds = append(ring.cmds, q.cmds...)
+			ring.FillRule(EvenOdd)
+			ring.flatten(f, 1)
+			p.pushPathClip(f)
+			op.Color = op.BorderColor
+			p.superellipseFill(op, saved)
+		}
+		return true
+	}
 	if op.Kind == scene.OpPushClip {
 		return true
 	}
@@ -148,4 +166,18 @@ func (p *Painter) superellipseOp(op scene.Op) bool {
 		p.clip = saved
 	}
 	return true
+}
+
+// superellipseFill turns the just-pushed coverage mask into tinted drawing.
+func (p *Painter) superellipseFill(op scene.Op, saved Rect) {
+	clip := p.s.Ops[len(p.s.Ops)-1]
+	p.s.Ops = p.s.Ops[:len(p.s.Ops)-1]
+	p.clip = saved
+	if clip.Image == nil || op.Color.A == 0 {
+		return
+	}
+	op.Kind, op.Rect, op.Image, op.Src = scene.OpImage, clip.Rect, clip.Image, clip.Src
+	op.Radii, op.Border = [4]float32{}, [4]float32{}
+	op.Continuous = false
+	p.add(op)
 }

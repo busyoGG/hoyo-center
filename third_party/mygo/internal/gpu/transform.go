@@ -103,6 +103,15 @@ func (b *Builder) prepare(in *Instance, m scene.Affine, c *clip) bool {
 			return true
 		}
 	}
+	// Painter path clips already have a coverage texture. If the remaining
+	// clips are hard integer scissors, sample it directly: rebuilding their
+	// product on the CPU makes scrolling rerasterize every card each frame.
+	if mask, area, ok := b.directClipMask(); ok {
+		b.preparedMask = b.imageTexture(mask)
+		in.Clip, in.ClipRadii = area, [4]float32{}
+		in.Transform1[3] = 1
+		return b.preparedMask != 0
+	}
 	b.preparedMask = b.clipTexture(c, b.clipShapes)
 	if b.preparedMask == 0 {
 		return false
@@ -370,4 +379,41 @@ func (b *Builder) dropIdleMasks(idle int) {
 			return
 		}
 	}
+}
+
+// directClipMask uses one existing image mask plus the batch's scissor. Other
+// masks, fractional edges and non-translation transforms use the general path.
+func (b *Builder) directClipMask() (*scene.Image, [4]float32, bool) {
+	var mask *scene.Image
+	var area [4]float32
+	for i := range b.clipShapes {
+		c := &b.clipShapes[i]
+		tx, ty := float32(0), float32(0)
+		if c.Transform.Set {
+			var ok bool
+			tx, ty, ok = c.Transform.Translation()
+			if !ok {
+				return nil, area, false
+			}
+		}
+		r := c.Rect
+		r.X += tx
+		r.Y += ty
+		if c.Radii != [4]float32{} || c.Paint != scene.PaintSolid {
+			return nil, area, false
+		}
+		if c.Mask == nil {
+			if !integerClip(r) {
+				return nil, area, false
+			}
+			continue
+		}
+		if !integerClip(r) || mask != nil || c.MaskVersion != c.Mask.Version() ||
+			c.MaskSrc != (scene.Rect{W: float32(c.Mask.W), H: float32(c.Mask.H)}) ||
+			r.W != float32(c.Mask.W) || r.H != float32(c.Mask.H) {
+			return nil, area, false
+		}
+		mask, area = c.Mask, [4]float32{r.X, r.Y, r.W, r.H}
+	}
+	return mask, area, mask != nil
 }

@@ -157,10 +157,10 @@ func objectList(d Object, key string, r Role) ([]Object, error) {
 	return out, nil
 }
 
-// starCookie performs the verified SToken type 1 -> web token type 4 exchange.
+// recordCookie performs the verified SToken type 1 -> web token type 4 exchange.
 // The exchanged web token and badge token are never returned by a public API or
 // persisted. A success code without the expected token is not authorization.
-func (c *Client) starCookie(ctx context.Context, s *Session, r Role) (string, error) {
+func (c *Client) recordCookie(ctx context.Context, s *Session) (string, error) {
 	if !validSession(s) {
 		return "", ErrCredentials
 	}
@@ -202,6 +202,17 @@ func (c *Client) starCookie(ctx context.Context, s *Session, r Role) (string, er
 		}
 	}
 	cookie := "account_id=" + s.aid + "; account_id_v2=" + s.aid + "; cookie_token_v2=" + text(token["token"]) + "; ltmid_v2=" + s.mid + "; account_mid_v2=" + s.mid
+	return cookie, nil
+}
+
+func (c *Client) starCookie(ctx context.Context, s *Session, r Role) (string, error) {
+	cookie, e := c.recordCookie(ctx, s)
+	if e != nil {
+		return "", e
+	}
+	var body []byte
+	var h http.Header
+	var d Object
 	body, _ = jsonBody(Object{"game_biz": "hkrpg_cn", "lang": "zh-cn", "region": r.Region, "uid": r.GameUID})
 	h = starHeaders(cookie)
 	// Badge lives on api-takumi.mihoyo.com rather than miyoushe.com.

@@ -28,19 +28,23 @@ const (
 // Client is safe for concurrent use. No cookie jar, redirects, credential cache or
 // logging hooks are installed. The custom transport constructor is for offline tests.
 type Client struct {
-	http                                            *http.Client
-	passport, binding, zzz, star, genshin, zzzPulls string
-	pageDelay                                       time.Duration
+	recordHost string // empty uses the official CN battle chronicle host
+
+	http                                                                        *http.Client
+	passport, binding, zzz, star, genshin, zzzPulls, zzzRecord, starCultivation string
+	pageDelay                                                                   time.Duration
 }
 
 func NewClient() *Client { return newClient(http.DefaultTransport) }
 func newClient(rt http.RoundTripper) *Client {
 	return &Client{http: &http.Client{Transport: rt, Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		passport: "https://passport-api.miyoushe.com", binding: "https://api-takumi.miyoushe.com",
-		zzz:      "https://act-api-takumi.mihoyo.com/event/nap_gacha_record",
-		zzzPulls: "https://public-operation-nap.mihoyo.com/common/gacha_record/api/getGachaLog",
-		star:     "https://act-api-takumi.mihoyo.com/event/rpg_gacha_record",
-		genshin:  "https://public-operation-hk4e.mihoyo.com/gacha_info/api/getGachaLog", pageDelay: 300 * time.Millisecond}
+		zzz:             "https://act-api-takumi.mihoyo.com/event/nap_gacha_record",
+		zzzRecord:       "https://api-takumi-record.mihoyo.com/event/game_record_zzz/api/zzz",
+		zzzPulls:        "https://public-operation-nap.mihoyo.com/common/gacha_record/api/getGachaLog",
+		star:            "https://act-api-takumi.mihoyo.com/event/rpg_gacha_record",
+		starCultivation: "https://act-api-takumi.mihoyo.com/event/rpgcultivate",
+		genshin:         "https://public-operation-hk4e.mihoyo.com/gacha_info/api/getGachaLog", pageDelay: 300 * time.Millisecond}
 }
 
 func randomDevice() (string, error) {

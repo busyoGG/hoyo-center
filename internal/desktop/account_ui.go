@@ -73,6 +73,9 @@ type accountAuthUI struct {
 	message           string
 }
 type accountGameUI struct {
+	chronicle chronicleUI
+
+	resources resourceUI
 	action    accountAction
 	roles     []account.Role
 	selected  string
@@ -85,6 +88,8 @@ type accountGameUI struct {
 	message   string
 }
 type accountUIState struct {
+	chronicle bool
+
 	initialized, loading, show bool
 	manageAuth                 bool
 	showDataNotes              bool
@@ -172,6 +177,7 @@ func (a *App) restoreAccount() {
 func (a *App) openAccount(code string) {
 	s := a.accountState()
 	s.show = true
+	s.chronicle = false
 	s.tab = ""
 	if accountSupported(code) {
 		s.tab = code
@@ -402,6 +408,8 @@ func (a *App) clearAccountGames(codes ...string) {
 	s := a.accountState()
 	for _, code := range codes {
 		g := s.game(code)
+		a.resetResources(code)
+		a.resetChronicle(code)
 		g.action.stop()
 		g.roles = nil
 		g.selected = ""
@@ -736,7 +744,11 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 					a.renderAccountAuth(c, true)
 				}
 				if s.tab != "" {
-					a.renderAccountGame(c, s.tab)
+					if s.chronicle {
+						a.renderChronicle(c, s.tab)
+					} else {
+						a.renderAccountGame(c, s.tab)
+					}
 				}
 				ui.Row(c).MarginTop(8).Children(func() {
 					if ui.Button(c, "数据说明").FontSize(11).TextColor(c.Theme().TextMuted).Clicked() {

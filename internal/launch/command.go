@@ -115,6 +115,18 @@ func BuildSnapshot(p Profile) (Snapshot, error) {
 		}
 	}
 	env := envMap()
+	// Match Lutris: expose Wine itself, not proton or umu-run, to scripts.
+	delete(env, "WINE")
+	if runner == Wine {
+		env["WINE"] = tool
+	} else {
+		for _, rel := range []string{"dist/bin/wine", "files/bin/wine"} {
+			if wine := filepath.Join(tool, rel); IsExecutable(wine) {
+				env["WINE"] = wine
+				break
+			}
+		}
+	}
 	argv := []string{}
 	for _, w := range [][]string{c.Wrapper, c.Gamescope} {
 		if len(w) > 0 {
@@ -224,6 +236,7 @@ func BuildSnapshot(p Profile) (Snapshot, error) {
 		if e != nil {
 			return s, e
 		}
+		cmd.Environment = cloneEnvironment(env)
 		s.Pre = &cmd
 	}
 	if c.PostScript != nil {
@@ -231,10 +244,20 @@ func BuildSnapshot(p Profile) (Snapshot, error) {
 		if e != nil {
 			return s, e
 		}
+		cmd.Environment = cloneEnvironment(env)
 		s.Post = &cmd
 	}
 	if c.DPI != nil {
 		s.DPISetup = &Command{[]string{dpiRunner, "reg.exe", "add", `HKCU\Control Panel\Desktop`, "/v", "LogPixels", "/t", "REG_DWORD", "/d", fmt.Sprint(*c.DPI), "/f"}, cwd, env}
 	}
 	return s, nil
+}
+
+// Each stage owns its frozen environment.
+func cloneEnvironment(env map[string]string) map[string]string {
+	copy := make(map[string]string, len(env))
+	for k, v := range env {
+		copy[k] = v
+	}
+	return copy
 }

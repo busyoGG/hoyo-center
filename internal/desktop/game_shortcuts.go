@@ -16,6 +16,11 @@ func (a *App) renderGameShortcuts(c *ui.Context, code string) {
 			}
 		}
 		a.renderStatsEntry(c, code)
+		if accountSupported(code) {
+			if ui.Button(c, "卡池 · 活动 · 战绩 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+				a.openChronicle(code)
+			}
+		}
 		if s := launchUIs[a]; s != nil {
 			if ui.Button(c, "着色器预热 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Disabled(a.shaderPrecompileBlocked(code)).Clicked() {
 				a.shaderGame = code

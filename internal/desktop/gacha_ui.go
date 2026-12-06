@@ -22,9 +22,10 @@ import (
 
 var gachaArt = struct {
 	sync.Mutex
-	images  map[string]*ui.Bitmap
-	pending map[string]bool
-}{images: map[string]*ui.Bitmap{}, pending: map[string]bool{}}
+	images     map[string]*ui.Bitmap
+	pending    map[string]bool
+	retryAfter map[string]time.Time
+}{images: map[string]*ui.Bitmap{}, pending: map[string]bool{}, retryAfter: map[string]time.Time{}}
 
 func officialArtURL(raw string) bool {
 	u, err := url.Parse(raw)
@@ -49,6 +50,9 @@ func (a *App) gachaIcon(raw string) *ui.Bitmap {
 	gachaArt.Lock()
 	img, ok := gachaArt.images[raw]
 	pending := gachaArt.pending[raw]
+	if ok && img == nil && a.running && !time.Now().Before(gachaArt.retryAfter[raw]) {
+		ok = false
+	}
 	if !ok && !pending && a.running {
 		gachaArt.pending[raw] = true
 	}
@@ -89,6 +93,11 @@ func (a *App) gachaIcon(raw string) *ui.Bitmap {
 		}
 		gachaArt.Lock()
 		gachaArt.images[raw] = bitmap
+		if bitmap == nil {
+			gachaArt.retryAfter[raw] = time.Now().Add(30 * time.Second)
+		} else {
+			delete(gachaArt.retryAfter, raw)
+		}
 		delete(gachaArt.pending, raw)
 		gachaArt.Unlock()
 		a.Update(func() {})
@@ -96,7 +105,7 @@ func (a *App) gachaIcon(raw string) *ui.Bitmap {
 	return nil
 }
 func gachaIconURL(item account.Object) string {
-	for _, key := range []string{"icon", "icon_url", "head_icon_url", "avatar", "image", "big_icon"} {
+	for _, key := range []string{"icon", "icon_url", "item_url", "item_icon", "head_icon_url", "avatar", "image", "big_icon"} {
 		if v, ok := item[key].(string); ok && officialArtURL(v) {
 			return v
 		}
@@ -227,6 +236,9 @@ func (a *App) gachaRecord(c *ui.Context, rec, item account.Object, key string, m
 			if img := a.gachaIcon(icon); img != nil {
 				ui.Image(c, img).Fill().Fit(ui.Cover)
 			} else {
+				if icon != "" {
+					c.After(30 * time.Second)
+				}
 				r, _ := utf8.DecodeRuneInString(name)
 				ui.Box(c).Fill().Center().Children(func() { ui.Text(c, string(r)).FontSize(24).Bold().TextColor(tone) })
 			}
