@@ -1,0 +1,96 @@
+diff --git a/src/d3d11/d3d11.def b/src/d3d11/d3d11.def
+index d406ba0b..79be8c48 100644
+--- a/src/d3d11/d3d11.def
++++ b/src/d3d11/d3d11.def
+@@ -4,3 +4,4 @@ EXPORTS
+     D3D11CreateDevice @22
+     D3D11CreateDeviceAndSwapChain @23
+     D3D11On12CreateDevice @24
++    HoyoCompilePreRaster @25
+diff --git a/src/d3d11/d3d11_main.cpp b/src/d3d11/d3d11_main.cpp
+index 9e3a1263..9c43bbd9 100644
+--- a/src/d3d11/d3d11_main.cpp
++++ b/src/d3d11/d3d11_main.cpp
+@@ -5,6 +5,7 @@
+ #include "../dxvk/dxvk_instance.h"
+ 
+ #include "d3d11_device.h"
++#include "d3d11_shader.h"
+ #include "d3d11_enums.h"
+ #include "d3d11_interop.h"
+ 
+@@ -15,6 +16,21 @@ namespace dxvk {
+ extern "C" {
+   using namespace dxvk;
+   
++  // Research-only: synchronous GPL creation, no draw or dispatch.
++  DLLEXPORT HRESULT __stdcall HoyoCompilePreRaster(ID3D11Device* device,
++      ID3D11VertexShader* vs, ID3D11HullShader* hs,
++      ID3D11DomainShader* ds, ID3D11GeometryShader* gs) {
++    if (!device || !vs || bool(hs) != bool(ds) || (!hs && !gs)) return E_INVALIDARG;
++    DxvkShaderPipelineLibraryKey key;
++    key.addShader(static_cast<D3D11VertexShader*>(vs)->GetCommonShader()->GetShader());
++    if (hs) key.addShader(static_cast<D3D11HullShader*>(hs)->GetCommonShader()->GetShader());
++    if (ds) key.addShader(static_cast<D3D11DomainShader*>(ds)->GetCommonShader()->GetShader());
++    if (gs) key.addShader(static_cast<D3D11GeometryShader*>(gs)->GetCommonShader()->GetShader());
++    try {
++      return static_cast<D3D11Device*>(device)->GetDXVKDevice()->hoyoCompilePreRaster(key) ? S_OK : E_FAIL;
++    } catch (const std::exception&) { return E_FAIL; }
++  }
++
+   HRESULT D3D11InternalCreateDevice(
+           IDXGIFactory*       pFactory,
+           IDXGIAdapter*       pAdapter,
+diff --git a/src/dxvk/dxvk_device.h b/src/dxvk/dxvk_device.h
+index d8cb7d86..05d34783 100644
+--- a/src/dxvk/dxvk_device.h
++++ b/src/dxvk/dxvk_device.h
+@@ -93,6 +93,14 @@ namespace dxvk {
+       const DxvkQueueCallback&        queueCallback);
+       
+     ~DxvkDevice();
++
++    bool hoyoCompilePreRaster(const DxvkShaderPipelineLibraryKey& key) {
++      auto library = m_objects.pipelineManager().createShaderPipelineLibrary(key);
++      auto handle = library->acquirePipelineHandle();
++      bool success = handle.handle != VK_NULL_HANDLE;
++      library->releasePipelineHandle();
++      return success;
++    }
+     
+     /**
+      * \brief Vulkan device functions
+diff --git a/src/dxvk/dxvk_shader.cpp b/src/dxvk/dxvk_shader.cpp
+index a133519d..288a2762 100644
+--- a/src/dxvk/dxvk_shader.cpp
++++ b/src/dxvk/dxvk_shader.cpp
+@@ -702,8 +702,7 @@ namespace dxvk {
+ 
+   bool DxvkShaderPipelineLibrary::canCreatePipelineLibrary() const {
+     // Check whether device supports GPL at all
+-    if (!m_device->canUseGraphicsPipelineLibrary())
+-      return false;
++    if (!m_device->canUseGraphicsPipelineLibrary()) { Logger::warn("HOYO no GPL"); return false; }
+ 
+     // Can only create pre-raster pipelines if all shaders are present
+     if ((m_shaders.findShader(VK_SHADER_STAGE_GEOMETRY_BIT)
+@@ -724,8 +723,7 @@ namespace dxvk {
+     for (uint32_t i = 0u; i < m_shaders.getShaderCount(); i++) {
+       auto currShader = m_shaders.getShader(i);
+ 
+-      if (!canCreatePipelineLibraryForShader(*currShader, currShader == lastPreRasterStage))
+-        return false;
++      if (!canCreatePipelineLibraryForShader(*currShader, currShader == lastPreRasterStage)) { Logger::warn(str::format("HOYO rejected stage ", currShader->metadata().stage, " patch=", currShader->metadata().patchVertexCount, " position=", currShader->metadata().flags.test(DxvkShaderFlag::ExportsPosition), " xfb=", currShader->metadata().flags.test(DxvkShaderFlag::HasTransformFeedback))); return false; }
+ 
+       if (i) {
+         // Ensure that stage I/O is compatible between stages
+@@ -739,8 +737,7 @@ namespace dxvk {
+ 
+         if (!DxvkShaderIo::checkStageCompatibility(
+             currShaderMeta.stage, currShaderMeta.inputs,
+-            prevShaderMeta.stage, prevShaderMeta.outputs, semanticIo))
+-          return false;
++            prevShaderMeta.stage, prevShaderMeta.outputs, semanticIo)) { Logger::warn(str::format("HOYO rejected IO ", prevShaderMeta.stage, " -> ", currShaderMeta.stage)); return false; }
+       }
+     }
+ 

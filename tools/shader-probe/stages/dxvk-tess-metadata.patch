@@ -1,0 +1,17 @@
+diff --git a/src/dxvk/dxvk_shader_ir.cpp b/src/dxvk/dxvk_shader_ir.cpp
+index 3912549e..4b954c89 100644
+--- a/src/dxvk/dxvk_shader_ir.cpp
++++ b/src/dxvk/dxvk_shader_ir.cpp
+@@ -259,6 +259,12 @@ namespace dxvk {
+             iter = handleOutputTopology(iter);
+           } break;
+ 
++          case dxbc_spv::ir::OpCode::eSetTessControlPoints: {
++            // Input patch size is distinct from the HS output vertex count.
++            m_metadata.patchVertexCount = uint32_t(iter->getOperand(1u));
++            ++iter;
++          } break;
++
+           case dxbc_spv::ir::OpCode::eSetTessPrimitive: {
+             iter = handleTessPrimitive(iter);
+           } break;

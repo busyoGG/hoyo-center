@@ -1,0 +1,98 @@
+diff --git a/AnimeStudio/Classes/Shader.cs b/AnimeStudio/Classes/Shader.cs
+index 08e9631..d602376 100644
+--- a/AnimeStudio/Classes/Shader.cs
++++ b/AnimeStudio/Classes/Shader.cs
+@@ -657,8 +657,12 @@ namespace AnimeStudio
+     public class SerializedSubProgram
+     {
+         public uint m_BlobIndex;
++        public int m_ResearchDependentBlobIndex = -1;
++        public byte[] m_ResearchTrailer;
+         public ParserBindChannels m_Channels;
+         public ushort[] m_KeywordIndices;
++        public ushort[] m_GlobalKeywordIndices;
++        public ushort[] m_LocalKeywordIndices;
+         public sbyte m_ShaderHardwareTier;
+         public ShaderGpuProgramType m_GpuProgramType;
+         public SerializedProgramParameters m_Parameters;
+@@ -671,10 +675,10 @@ namespace AnimeStudio
+         public List<UAVParameter> m_UAVParams;
+         public List<SamplerParameter> m_Samplers;
+ 
+-        public static bool HasGlobalLocalKeywordIndices(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "450A058C218DAF000647948F2F59DA6D", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
+-        public static bool HasInstancedStructuredBuffers(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
+-        public static bool HasIsAdditionalBlob(SerializedType type) => type.Match("B239746E4EC6E4D6D7BA27C84178610A", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
+-        public static bool HasProgramHash(SerializedType type) => type.Match("66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
++        public static bool HasGlobalLocalKeywordIndices(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "450A058C218DAF000647948F2F59DA6D", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
++        public static bool HasInstancedStructuredBuffers(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
++        public static bool HasIsAdditionalBlob(SerializedType type) => type.Match("B239746E4EC6E4D6D7BA27C84178610A", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
++        public static bool HasProgramHash(SerializedType type) => type.Match("66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
+ 
+         public SerializedSubProgram(ObjectReader reader)
+         {
+@@ -695,7 +699,7 @@ namespace AnimeStudio
+             if (HasProgramHash(reader.serializedType))
+             {
+                 var m_ProgramHash = new Hash128(reader);
+-                var m_DependentBlobIndex = reader.ReadInt32();
++                m_ResearchDependentBlobIndex = reader.ReadInt32();
+             }
+ 
+             m_Channels = new ParserBindChannels(reader);
+@@ -706,6 +710,8 @@ namespace AnimeStudio
+                 reader.AlignStream();
+                 var m_LocalKeywordIndices = reader.ReadUInt16Array();
+                 reader.AlignStream();
++                this.m_GlobalKeywordIndices = m_GlobalKeywordIndices;
++                this.m_LocalKeywordIndices = m_LocalKeywordIndices;
+             }
+             else
+             {
+@@ -812,7 +818,7 @@ namespace AnimeStudio
+             {
+                 if (version[0] > 2017 || (version[0] == 2017 && version[1] >= 2)) //2017.2 and up
+                 {
+-                    if (version[0] >= 2021) //2021.1 and up
++                    if (version[0] >= 2021 || reader.serializedType.Match("8EA866E8248B6A3228054C208F671D38")) //2021.1 and up, GI modern layout
+                     {
+                         var m_ShaderRequirements = reader.ReadInt64();
+                     }
+@@ -831,6 +837,8 @@ namespace AnimeStudio
+                         m_InstancedStructuredBuffers.Add(new ConstantBuffer(reader));
+                     }
+                 }
++                if (reader.serializedType.Match("8EA866E8248B6A3228054C208F671D38"))
++                    m_ResearchTrailer = reader.ReadBytes(16); // opaque modern trailer; semantics not yet established
+             }
+         }
+     }
+@@ -939,6 +947,7 @@ namespace AnimeStudio
+         public SerializedProgram progHull;
+         public SerializedProgram progDomain;
+         public SerializedProgram progRayTracing;
++        public SerializedProgram[] m_ResearchExtraPrograms; // GI modern layout: stage meanings not yet established
+         public bool m_HasInstancingVariant;
+         public string m_UseName;
+         public string m_Name;
+@@ -989,6 +998,8 @@ namespace AnimeStudio
+             {
+                 progRayTracing = new SerializedProgram(reader);
+             }
++            if (reader.serializedType.Match("8EA866E8248B6A3228054C208F671D38"))
++                m_ResearchExtraPrograms = new[] { new SerializedProgram(reader), new SerializedProgram(reader), new SerializedProgram(reader) };
+             m_HasInstancingVariant = reader.ReadBoolean();
+             if (version[0] >= 2018) //2018 and up
+             {
+@@ -1254,10 +1265,9 @@ namespace AnimeStudio
+                 try
+                 {
+                     m_ParsedForm = new SerializedShader(reader);
+-                } catch (System.IO.EndOfStreamException)
++                } catch (System.IO.EndOfStreamException e)
+                 {
+-                    Logger.Error($"Cannot parse shader, no more bytes left for asset {reader.assetsFile.fileName} of {reader.assetsFile.originalPath} at path {reader.m_PathID}.");
+-                    return;
++                    throw new System.IO.InvalidDataException($"Shader layout mismatch at {reader.Position-reader.byteStart}",e);
+                 }
+                 if (reader.Game.Type.IsArknightsEndfieldCB3() || reader.Game.Type.IsArknightsEndfield())
+                 {

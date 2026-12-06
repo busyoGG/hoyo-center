@@ -1,0 +1,170 @@
+{
+  "status": "static-source-map-not-replay-input",
+  "dispatch_assembly": "0x18059a560",
+  "root_builder": "0x1805b4860",
+  "serialize_call": "0x1805b4e7d",
+  "root_key_bytes": 52,
+  "dispatch_key": {
+    "srv_counts": {
+      "key_offset": "0x18",
+      "source": "device+0x4870",
+      "write_rule": "max(existing, texture or input-buffer bindPoint + 1)",
+      "evidence": [
+        "0x1805ae248",
+        "0x1805ae560",
+        "0x18059a60e"
+      ]
+    },
+    "cbv_counts": {
+      "key_offset": "0x1e",
+      "source": "device+0x4871",
+      "evidence": [
+        "0x1805ae019",
+        "0x18059a62f"
+      ],
+      "write_rule": "For each supplied CB binding, skip -1; nonnegative slots update max(slot+1); negative encoded handles update only if lookup succeeds",
+      "call_chain": {
+        "resource_submission": "0x180ad4403",
+        "installed_device_slot": "0xac8",
+        "implementation": "0x1805adeb0",
+        "count_update": "0x1805ae019..0x1805ae02c"
+      },
+      "reset_before_bind": {
+        "call": "0x180ad439e",
+        "slot": "0xaf8",
+        "implementation": "0x1805aca80",
+        "effect": "zero 16-bit device+0x4870 (SRV and CBV count), plus device+0x4872 sampler count",
+        "evidence": "nap-compute-reset-before-bind.json"
+      },
+      "input_mapping": {
+        "initialization": "0x180ad0610: per-kernel CB slot array +0x48 initialized to -1 (0x180ad0881)",
+        "fill": "0x180ad59d0..0x180ad5a10: match kernel CB name to variant CB entry, write kernel +8 bindPoint into per-kernel +0x48 array",
+        "copy": "0x180ad3ce4..0x180ad3d05: copy selected kernel CB slots to stack+0xd0",
+        "submission": "0x180ad43c7..0x180ad4403: stack+0xd0 is ninth argument, consumed by 0x1805adeb0",
+        "scope": "ordinary valid internal CB resources; externally overridden negative handles require separate runtime evidence",
+        "warning": "do not union slots across kernels or use variant-wide maxima; nap-compute-cb-slot-audit.json differs on 230 entry records"
+      }
+    },
+    "sampler_counts": {
+      "key_offset": "0x24",
+      "source": "device+0x4872",
+      "write_rule": "max(texture-associated sampler slot, builtin sampler slot) + 1",
+      "evidence": [
+        "0x1805ae293",
+        "0x1805ae308",
+        "0x18059a63a"
+      ]
+    },
+    "uav_counts": {
+      "key_offset": "0x2a",
+      "source": "device+0x4874",
+      "unresolved": "Exact resource-to-encoded-input-array construction remains to be mapped; cannot derive this field from declared UAV slots",
+      "evidence": [
+        "0x1805ae8a0",
+        "0x18059a645"
+      ],
+      "description": "Additional counter/flagged-input count; not the ordinary output-UAV range length",
+      "write_rule": "Count input bindings with encoded bit 30 set, up to 32; extra SRV mask uses low-byte slot from the same encoded binding"
+    },
+    "extra_srv_masks": {
+      "key_offset": "0x00",
+      "source": "device+0x4878",
+      "evidence": [
+        "0x1805ae8f1",
+        "0x18059a650"
+      ],
+      "unresolved": "Flagged resource encoding and full ordering"
+    },
+    "flags": {
+      "key_offset": "0x30",
+      "source": "(device+0x4873 & 0x3f) | 0x40",
+      "evidence": [
+        "0x18059a65a",
+        "0x18059a666",
+        "0x1805ae843..0x1805ae859",
+        "0x18059a61a..0x18059a629",
+        "0x18059a5fb..0x18059a609"
+      ],
+      "write_rule": "key buffer is zeroed (96 bytes) before construction; preserved high bits are therefore zero, then low six bits from device+0x4873 and forced bit 6 are written"
+    }
+  },
+  "root_construction": {
+    "stage_loop": 6,
+    "parameters": "32-byte D3D12_ROOT_PARAMETER",
+    "ranges": "20-byte D3D12_DESCRIPTOR_RANGE",
+    "order": [
+      "per stage: SRV + CBV combined descriptor table when either count nonzero",
+      "per stage: sampler table",
+      "per stage: one unbounded SRV table per extra SRV mask bit",
+      "trailing UAV table when key[0x30] & 0x3f is nonzero"
+    ],
+    "srv": {
+      "type": 0,
+      "count": "key[0x18+stage]",
+      "base_register": 0,
+      "space": 0,
+      "offset": 0
+    },
+    "cbv": {
+      "type": 2,
+      "count": "key[0x1e+stage]",
+      "base_register": 0,
+      "space": 0,
+      "offset": "preceding SRV range length"
+    },
+    "sampler": {
+      "type": 3,
+      "count": "key[0x24+stage]",
+      "base_register": 0,
+      "space": 0,
+      "offset": "APPEND"
+    },
+    "extra_srv": {
+      "type": 0,
+      "count": "UINT_MAX",
+      "base_register": 0,
+      "space": "bit index",
+      "offset": 0
+    },
+    "uav": {
+      "type": 1,
+      "count": "key[0x30] & 0x3f",
+      "base_register": 0,
+      "space": 0,
+      "offset": "APPEND"
+    },
+    "root_flags": "(~(key[0x30] >> 6)) & 1",
+    "static_samplers": 0,
+    "serialization_version": 1,
+    "evidence": [
+      "0x1805b4bb0",
+      "0x1805b4bd9",
+      "0x1805b4c0a",
+      "0x1805b4c75",
+      "0x1805b4cd1",
+      "0x1805b4dc1",
+      "0x1805b4e33"
+    ],
+    "extra_srv_parameter_count": "key[0x2a+stage] participates in parameter/range allocation; corresponding per-stage mask bits specify the unbounded SRV ranges"
+  },
+  "limitations": [
+    "Offsets are verified for the captured local UnityPlayer.dll only; not a generic Unity layout",
+    "Resource binding declarations alone do not prove runtime root-key equivalence",
+    "No GPU or original game executed by this source map",
+    "Only ordinary valid-binding compute layouts replayed; graphics and runtime binding permutations remain uncovered."
+  ],
+  "device_state_constraints": {
+    "cbv_setter": "0x1805adeb0 clears 0x300 bytes of CB pointers at device_state+0x1f80; count remains outside that buffer at device+0x4871",
+    "consequence": "Do not generate an exact runtime root-key claim from per-entry declaration maxima alone."
+  },
+  "driver_compute_evidence": {
+    "audit": "/home/busyo/.local/state/hoyo-center/shader-research/nap-allcompute-driver-wwud8owh/final-audit.json",
+    "unique_compute_programs": 354,
+    "hits": 810,
+    "misses": 0,
+    "library_hashes_unchanged": 6,
+    "complete_game_prewarm": false,
+    "enabled": false,
+    "scope": "354 unique compute programs, one ordinary valid-binding root layout each; no runtime null/flagged-resource permutations or graphics PSOs; Mesa disk-cache reuse, not native VKD3D stream-cache validation"
+  }
+}

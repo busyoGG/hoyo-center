@@ -61,10 +61,16 @@ func (r Request) Resolve(s ProfileStore) (*Profile, error) {
 	}
 	return nil, fmt.Errorf("找不到启动方案，请在 Hoyo Center 的启动设置中保存方案")
 }
-func (r Request) Run() error {
+func (r Request) Run() error { return r.runConfigured(nil) }
+func (r Request) runConfigured(configure func(*Manager) error) error {
 	m, e := New(r.Data)
 	if e != nil {
 		return e
+	}
+	if configure != nil {
+		if e = configure(m); e != nil {
+			return e
+		}
 	}
 	return r.RunWithManager(m)
 }
@@ -97,7 +103,7 @@ func (r Request) RunWithManager(m *Manager) error {
 
 // HandleArgs is called BEFORE constructing a GUI or desktop instance. args excludes
 // argv[0]. handled=false means main should continue its normal startup.
-func HandleArgs(args []string, defaultData string) (handled bool, exitCode int, err error) {
+func HandleArgs(args []string, defaultData string, configure ...func(*Manager) error) (handled bool, exitCode int, err error) {
 	if len(args) == 0 {
 		return false, 0, nil
 	}
@@ -127,7 +133,11 @@ func HandleArgs(args []string, defaultData string) (handled bool, exitCode int, 
 			if e != nil {
 				return true, 1, e
 			}
-			e = r.Run()
+			var setup func(*Manager) error
+			if len(configure) > 0 {
+				setup = configure[0]
+			}
+			e = r.runConfigured(setup)
 			if e != nil {
 				Notify(r.Game, "启动失败："+e.Error())
 				return true, 1, e

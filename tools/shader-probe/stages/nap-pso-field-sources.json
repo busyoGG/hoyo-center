@@ -1,0 +1,84 @@
+{
+  "status": "static-source-map-not-replay-input",
+  "builder": "0x18057c1c0",
+  "creator": "0x180599200",
+  "native_descriptor_size": "0x290",
+  "fields": [
+    {
+      "field": "pRootSignature",
+      "native": "0x0",
+      "source": "record+0x0",
+      "missing": "actual root signature serialization and Shader mapping"
+    },
+    {
+      "field": "VS",
+      "native": "0x8",
+      "source": "16 bytes through record+0x10"
+    },
+    {
+      "field": "PS",
+      "native": "0x18",
+      "source": "16 bytes through record+0x18"
+    },
+    {
+      "field": "DS",
+      "native": "0x28",
+      "source": "16 bytes through record+0x30"
+    },
+    {
+      "field": "HS",
+      "native": "0x38",
+      "source": "16 bytes through record+0x28"
+    },
+    {
+      "field": "GS",
+      "native": "0x48",
+      "source": "16 bytes through record+0x20"
+    },
+    {
+      "field": "BlendState",
+      "native": "0x78",
+      "source": "helper 0x18057bd60(record+0x70)"
+    },
+    {
+      "field": "RasterizerState",
+      "native": "0x1c4",
+      "source": "helper 0x18057c630(record); includes overrides record+0x98,+0x9c,+0xa0,+0xa4"
+    },
+    {
+      "field": "DepthStencilState",
+      "native": "0x1f0",
+      "source": "helper 0x18057c0a0(record+0x80,record+0x88)"
+    },
+    {
+      "field": "InputLayout",
+      "native": "0x228",
+      "source": "16 bytes through record+0x68 at +0x30",
+      "missing": "actual per-vertex layout and semantic strings"
+    },
+    {
+      "field": "PrimitiveTopologyType",
+      "native": "0x23c",
+      "source": "helper(record+0x94), or PATCH when HS/DS present"
+    },
+    {
+      "field": "RTVFormats",
+      "native": "0x244",
+      "source": "record+0x40..+0x5c",
+      "missing": "actual render-target formats from caller"
+    },
+    {
+      "field": "DSVFormat",
+      "native": "0x264",
+      "source": "record+0x60",
+      "missing": "actual depth attachment format from caller"
+    },
+    {
+      "field": "SampleDesc.Count",
+      "native": "0x268",
+      "source": "record+0x90",
+      "missing": "actual runtime sample count"
+    }
+  ],
+  "warning": "No actual PSO emitted. Header ABI cross-checked by compiling pso-layout-offsets.c to assembly only."
+}

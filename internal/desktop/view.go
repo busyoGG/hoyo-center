@@ -53,7 +53,7 @@ func (a *App) View(c *ui.Context) {
 			}
 			a.appearanceControl(c, dark, color)
 		})
-		ui.Box(c).Grow(1).MinWidth(0).Margin(12, 12, 12, 0).Background(color(0x0c1220)).Clip().Draw(func(p *ui.Painter, r ui.Rect) { p.StrokePath(SuperellipsePath(r, 48), 1, color(0x30405a).Alpha(.4)) }).Children(func() {
+		ui.Superellipse(c, 48).Grow(1).MinWidth(0).Margin(12, 12, 12, 0).Background(color(0x0c1220)).Border(1, color(0x30405a).Alpha(.4)).Children(func() {
 			replaced := false
 			if a.RenderPage != nil {
 				replaced = a.RenderPage(c, a.SelectedCode)
@@ -61,7 +61,7 @@ func (a *App) View(c *ui.Context) {
 			if !replaced {
 				a.gamePage(c, color)
 			}
-		}).DrawOver(func(p *ui.Painter, r ui.Rect) { cornerMasks(p, r, 48, color(0x1c2a40), true) })
+		})
 	})
 	if a.exitConfirm {
 		ui.Modal(c, &a.exitConfirm, func() {
@@ -82,6 +82,8 @@ func (a *App) View(c *ui.Context) {
 func (a *App) appearanceControl(c *ui.Context, dark bool, color func(uint32) ui.Color) {
 	// Popup state belongs to the control, rather than global game page state.
 	button := ui.ButtonBase(c.Key("appearance")).Size(40, 40).Radius(20).Background(color(0x30405a)).Label("外观设置")
+	origin := button.Bounds()
+	c.RevealTheme(dark, origin.X+origin.W/2, origin.Y+origin.H/2, 900*time.Millisecond)
 	open := ui.Local(button, "open", func() bool { return false })
 	button.OnClick(func() { *open = !*open }).Children(func() {
 		ui.Box(c).Fill().Center().Children(func() { themeGlyph(c, !dark, color(0xe5edf7)) })
@@ -118,12 +120,13 @@ func (a *App) gamePage(c *ui.Context, color func(uint32) ui.Color) {
 			title = g.Name
 		}
 		image := picture("games/" + code + "-banner.jpg")
-		ui.Box(c.Key("banner")).FillWidth().Height(318).Shrink(0).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
-			if image != nil {
-				p.ClipPath(SuperellipsePath(r, 24), func() { p.Image(image, r, ui.Cover) })
-			}
-			p.FillGradient(ui.Rect{X: r.X, Y: r.Y + r.H - 198, W: r.W, H: 198}, ui.LinearGradient{From: color(0x0c1220).Alpha(0), To: color(0x0c1220), Angle: 180}, 0)
-			cornerMasks(p, r, 24, color(0x0c1220), false)
+		ui.Superellipse(c.Key("banner"), 24).FillWidth().Height(318).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+			p.ClipPath(SuperellipsePath(r, 24), func() {
+				if image != nil {
+					p.Image(image, r, ui.Cover)
+				}
+				p.FillGradient(ui.Rect{X: r.X, Y: r.Y + r.H - 198, W: r.W, H: 198}, ui.LinearGradient{From: color(0x0c1220).Alpha(0), To: color(0x0c1220), Angle: 180}, 0)
+			})
 		}).Children(func() { ui.Text(c, title).FontSize(30).Bold().Absolute().Bottom(16).Left(16).Right(16) })
 		if a.AddGameActions != nil {
 			ui.Column(c.Key("game-actions/" + code)).Gap(12).Children(func() { a.AddGameActions(c, code) })
@@ -153,13 +156,15 @@ func (a *App) gamePage(c *ui.Context, color func(uint32) ui.Color) {
 				ui.Text(c, "任务已结束，无需继续等待。提示保留到开始下一项操作。").FontSize(13)
 			})
 		}
-		a.repairCard(c, code, color)
-		a.installCard(c, code, color)
+		ui.Button(c.Key("availability"), "重新检查更新").FillWidth().Height(40).Disabled(!a.can(code, "availability")).Padding(8, 18).Radius(14).Background(color(0x162234)).TextColor(color(0x92a6bb)).OnClick(func() { a.start(code, "availability", "") })
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Stretch).Gap(16).Children(func() {
+			a.repairCard(c, code, color)
+			a.installCard(c, code, color)
+		})
 		if a.writing() {
 			ui.Text(c, "任务在后台继续，可切换游戏、检查版本；为避免缓存冲突，请等待当前任务完成后开始另一项下载。").FontSize(12).TextColor(color(0x92a6bb))
 		}
 		ui.Text(c, nonempty(p.Status, "请选择游戏，查看更新与预下载状态。")).Role(ui.RoleStatus).Padding(16).Radius(20).Background(color(0x162234)).FontSize(13)
-		a.action(c, code, "availability", "重新检查版本", color(0x92a6bb)).OnClick(func() { a.start(code, "availability", "") })
 		ui.Text(c, "预下载只缓存资源，不安装游戏。关闭窗口后任务继续，缓存不会清除。").FontSize(12).TextColor(color(0x92a6bb))
 	})
 }
@@ -195,12 +200,12 @@ func (a *App) updateCard(c *ui.Context, code string, pre bool, color func(uint32
 		reason = v.Reason
 		version = nonempty(v.Version, "—")
 	}
-	ui.Column(c.Key(op+"-card")).Grow(1).Basis(0).MinWidth(0).Padding(24).Radius(28).Background(color(bg)).Border(1, color(border)).Gap(14).Children(func() {
+	ui.Column(c.Key(op+"-card")).Grow(1).Basis(0).MinWidth(0).Padding(20).Radius(24).Background(color(bg)).Border(1, color(border)).Gap(10).Children(func() {
 		ui.Text(c, tag).FontSize(12).TextColor(color(accent))
-		ui.Text(c, categoryTitle(pre)).FontSize(24).Bold()
-		ui.Text(c, title).FontSize(18).TextColor(color(accent))
+		ui.Text(c, categoryTitle(pre)).FontSize(22).Bold()
+		ui.Text(c, title).FontSize(16).TextColor(color(accent))
 		ui.Text(c, "目标版本  "+version).FontSize(13)
-		ui.Text(c, reason).MinHeight(64).FontSize(13).TextColor(color(0xc0cad9))
+		ui.Text(c, reason).MinHeight(40).FontSize(13).TextColor(color(0xc0cad9))
 		ui.Text(c, note).FontSize(12).TextColor(color(0x9aabba))
 		label := "准备安装更新"
 		if pre {
@@ -246,7 +251,7 @@ func (a *App) progressCard(c *ui.Context, s *page, color func(uint32) ui.Color) 
 }
 func (a *App) repairCard(c *ui.Context, code string, color func(uint32) ui.Color) {
 	p := a.page(code)
-	ui.Column(c.Key("repair")).Padding(20).Radius(20).Background(color(0x162234)).Gap(12).Children(func() {
+	ui.Column(c.Key("repair")).Grow(1).Basis(300).MinWidth(280).Padding(20).Radius(20).Background(color(0x162234)).Gap(12).Children(func() {
 		ui.Text(c, "修复游戏").FontSize(18).Bold()
 		ui.Text(c, "检查当前已安装版本；仅修复缺失或损坏的官方文件，不升级游戏，不删除截图、配置等额外文件。请先退出游戏。").FontSize(13)
 		a.action(c, code, "repair-check", "检查游戏文件", swatch(true, 0x79e2cf)).OnClick(func() { a.start(code, "repair-check", "") })
@@ -263,7 +268,7 @@ func (a *App) repairCard(c *ui.Context, code string, color func(uint32) ui.Color
 }
 func (a *App) installCard(c *ui.Context, code string, color func(uint32) ui.Color) {
 	p := a.page(code)
-	ui.Column(c.Key("install")).Padding(20).Radius(20).Background(color(0x172e34)).Gap(12).Children(func() {
+	ui.Column(c.Key("install")).Grow(1).Basis(300).MinWidth(280).Padding(20).Radius(20).Background(color(0x172e34)).Gap(12).Children(func() {
 		ui.Text(c, "全新安装 / 恢复安装").FontSize(18).Bold()
 		ui.Text(c, fmt.Sprintf("选择已有游戏目录或新安装的父目录。检测到游戏则直接接入，否则预览安装到其下的“%s”；预览不会下载，确认后才安装。", officialDirectory(code))).FontSize(13)
 		if g := a.game(code); g != nil && g.InstallSupport != nil {

@@ -199,7 +199,7 @@ func TestThemePopupAndEmbeddedArt(t *testing.T) {
 			t.Fatal("missing artwork", code)
 		}
 	}
-	p := SuperellipsePath(ui.Rect{W: 100, H: 100}, 24)
+	p := (ui.SuperellipseRect{Rect: ui.Rect{W: 100, H: 100}, Extents: [4]float32{24, 24, 24, 24}}).Path()
 	if !p.Contains(5, 5) || p.Contains(.1, .1) {
 		t.Fatal("expected superellipse instead of circular corner")
 	}

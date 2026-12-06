@@ -1,0 +1,28 @@
+diff --git a/AnimeStudio/BlbFile.cs b/AnimeStudio/BlbFile.cs
+index e829fc2..775cc68 100644
+--- a/AnimeStudio/BlbFile.cs
++++ b/AnimeStudio/BlbFile.cs
+@@ -132,7 +132,10 @@ namespace AnimeStudio
+             Stream blocksStream;
+             var uncompressedSizeSum = (int)m_BlocksInfo.Sum(x => x.uncompressedSize);
+             Logger.Verbose($"Total size of decompressed blocks: 0x{uncompressedSizeSum:X8}");
+-            if (uncompressedSizeSum >= int.MaxValue)
++            string researchSpool = Environment.GetEnvironmentVariable("HOYO_RESEARCH_SPOOL");
++            if (!string.IsNullOrEmpty(researchSpool) && uncompressedSizeSum > 64 * 1024 * 1024)
++                blocksStream = new FileStream(Path.Combine(researchSpool, Guid.NewGuid() + ".tmp"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
++            else if (uncompressedSizeSum >= int.MaxValue)
+                 blocksStream = new FileStream(path + ".temp", FileMode.Create, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+             else
+                 blocksStream = new MemoryStream(uncompressedSizeSum);
+@@ -246,7 +249,10 @@ namespace AnimeStudio
+                 fileList.Add(file);
+                 file.path = node.path;
+                 file.fileName = Path.GetFileName(node.path);
+-                if (node.size >= int.MaxValue)
++                string researchSpool = Environment.GetEnvironmentVariable("HOYO_RESEARCH_SPOOL");
++                if (!string.IsNullOrEmpty(researchSpool) && node.size > 64 * 1024 * 1024)
++                    file.stream = new FileStream(Path.Combine(researchSpool, Guid.NewGuid() + ".tmp"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
++                else if (node.size >= int.MaxValue)
+                 {
+                     var extractPath = path + "_unpacked" + Path.DirectorySeparatorChar;
+                     Directory.CreateDirectory(extractPath);

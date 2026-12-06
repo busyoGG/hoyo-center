@@ -1,0 +1,31 @@
+diff --git a/src/d3d11/d3d11.def b/src/d3d11/d3d11.def
+index d406ba0..b2055bb 100644
+--- a/src/d3d11/d3d11.def
++++ b/src/d3d11/d3d11.def
+@@ -4,3 +4,4 @@ EXPORTS
+     D3D11CreateDevice @22
+     D3D11CreateDeviceAndSwapChain @23
+     D3D11On12CreateDevice @24
++    HoyoQueryCompilerTasks @25
+diff --git a/src/d3d11/d3d11_main.cpp b/src/d3d11/d3d11_main.cpp
+index 9e3a126..cb8ffed 100644
+--- a/src/d3d11/d3d11_main.cpp
++++ b/src/d3d11/d3d11_main.cpp
+@@ -15,6 +15,17 @@ namespace dxvk {
+ extern "C" {
+   using namespace dxvk;
+   
++  // Research-only readout; call only with a device created by this DLL.
++  DLLEXPORT HRESULT __stdcall HoyoQueryCompilerTasks(
++          ID3D11Device* device, UINT64* completed, UINT64* total) {
++    if (!device || !completed || !total)
++      return E_INVALIDARG;
++    auto stats = static_cast<D3D11Device*>(device)->GetDXVKDevice()->getStatCounters();
++    *completed = stats.getCtr(DxvkStatCounter::PipeTasksDone);
++    *total = stats.getCtr(DxvkStatCounter::PipeTasksTotal);
++    return S_OK;
++  }
++
+   HRESULT D3D11InternalCreateDevice(
+           IDXGIFactory*       pFactory,
+           IDXGIAdapter*       pAdapter,

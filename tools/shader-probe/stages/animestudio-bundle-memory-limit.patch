@@ -1,0 +1,12 @@
+--- a/AnimeStudio/BundleFile.cs
++++ b/AnimeStudio/BundleFile.cs
+@@ -269,1 +269,9 @@
+-            const long maxInMemory = 512L * 1024 * 1024; // 512 MB
++            long maxInMemory = 512L * 1024 * 1024; // default unchanged
++            string researchLimit = Environment.GetEnvironmentVariable("HOYO_BUNDLE_MEMORY_MIB");
++            if (!string.IsNullOrEmpty(researchLimit))
++            {
++                if (!int.TryParse(researchLimit, out int mib) || mib < 1 || mib > 512)
++                    throw new InvalidDataException("Invalid research bundle memory limit");
++                maxInMemory = (long)mib * 1024 * 1024;
++            }

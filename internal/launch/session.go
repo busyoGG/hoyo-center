@@ -113,6 +113,12 @@ func (m *Manager) StartWithNotifications(code, profileID string, notify bool) (*
 	if e != nil {
 		return nil, e
 	}
+	if m.PrepareSnapshot != nil {
+		snap, e = m.PrepareSnapshot(snap)
+		if e != nil {
+			return nil, fmt.Errorf("启动前校验失败：%w", e)
+		}
+	}
 	id := newID()
 	dir := filepath.Join(m.sessionRoot(), id)
 	unit := func(part string) string { return "hoyo-center-" + id + "-" + part + ".service" }

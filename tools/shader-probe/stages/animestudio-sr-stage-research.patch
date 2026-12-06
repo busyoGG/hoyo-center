@@ -1,0 +1,356 @@
+diff --git a/AnimeStudio/Classes/Shader.cs b/AnimeStudio/Classes/Shader.cs
+index 08e9631..12ac08a 100644
+--- a/AnimeStudio/Classes/Shader.cs
++++ b/AnimeStudio/Classes/Shader.cs
+@@ -29,6 +29,7 @@ namespace AnimeStudio
+             var m_StructSize = reader.ReadInt32();
+ 
+             int numVectorParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numVectorParams="+numVectorParams+" @"+reader.Position);
+             m_VectorParams = new List<VectorParameter>();
+             for (int i = 0; i < numVectorParams; i++)
+             {
+@@ -36,6 +37,7 @@ namespace AnimeStudio
+             }
+ 
+             int numMatrixParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numMatrixParams="+numMatrixParams+" @"+reader.Position);
+             m_MatrixParams = new List<MatrixParameter>();
+             for (int i = 0; i < numMatrixParams; i++)
+             {
+@@ -432,7 +434,7 @@ namespace AnimeStudio
+                     var m_BindCount = reader.ReadInt32();
+                 }
+                 m_SamplerIndex = reader.ReadInt32();
+-                if (reader.Game.Type.IsSR())
++                if (reader.Game.Type.IsSR() && Environment.GetEnvironmentVariable("HOYO_SR_TEXTURE_NO_SPACE") != "1")
+                 {
+                     m_SamplerSpace = reader.ReadInt32();
+                 }
+@@ -486,6 +488,7 @@ namespace AnimeStudio
+             m_NameIndex = reader.ReadInt32();
+ 
+             int numMatrixParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numMatrixParams="+numMatrixParams+" @"+reader.Position);
+             m_MatrixParams = new List<MatrixParameter>();
+             for (int i = 0; i < numMatrixParams; i++)
+             {
+@@ -493,6 +496,7 @@ namespace AnimeStudio
+             }
+ 
+             int numVectorParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numVectorParams="+numVectorParams+" @"+reader.Position);
+             m_VectorParams = new List<VectorParameter>();
+             for (int i = 0; i < numVectorParams; i++)
+             {
+@@ -587,6 +591,7 @@ namespace AnimeStudio
+         public SerializedProgramParameters(ObjectReader reader)
+         {
+             int numVectorParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numVectorParams="+numVectorParams+" @"+reader.Position);
+             m_VectorParams = new List<VectorParameter>();
+             for (int i = 0; i < numVectorParams; i++)
+             {
+@@ -594,6 +599,7 @@ namespace AnimeStudio
+             }
+ 
+             int numMatrixParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numMatrixParams="+numMatrixParams+" @"+reader.Position);
+             m_MatrixParams = new List<MatrixParameter>();
+             for (int i = 0; i < numMatrixParams; i++)
+             {
+@@ -601,6 +607,7 @@ namespace AnimeStudio
+             }
+ 
+             int numTextureParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numTextureParams="+numTextureParams+" @"+reader.Position);
+             m_TextureParams = new List<TextureParameter>();
+             for (int i = 0; i < numTextureParams; i++)
+             {
+@@ -608,6 +615,7 @@ namespace AnimeStudio
+             }
+ 
+             int numBufferParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numBufferParams="+numBufferParams+" @"+reader.Position);
+             m_BufferParams = new List<BufferBinding>();
+             for (int i = 0; i < numBufferParams; i++)
+             {
+@@ -615,6 +623,7 @@ namespace AnimeStudio
+             }
+ 
+             int numConstantBuffers = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numConstantBuffers="+numConstantBuffers+" @"+reader.Position);
+             m_ConstantBuffers = new List<ConstantBuffer>();
+             for (int i = 0; i < numConstantBuffers; i++)
+             {
+@@ -622,6 +631,7 @@ namespace AnimeStudio
+             }
+ 
+             int numConstantBufferBindings = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numConstantBufferBindings="+numConstantBufferBindings+" @"+reader.Position);
+             m_ConstantBufferBindings = new List<BufferBinding>();
+             for (int i = 0; i < numConstantBufferBindings; i++)
+             {
+@@ -629,6 +639,7 @@ namespace AnimeStudio
+             }
+ 
+             int numUAVParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numUAVParams="+numUAVParams+" @"+reader.Position);
+             m_UAVParams = new List<UAVParameter>();
+             for (int i = 0; i < numUAVParams; i++)
+             {
+@@ -636,6 +647,7 @@ namespace AnimeStudio
+             }
+ 
+             int numSamplers = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numSamplers="+numSamplers+" @"+reader.Position);
+             m_Samplers = new List<SamplerParameter>();
+             for (int i = 0; i < numSamplers; i++)
+             {
+@@ -657,8 +669,12 @@ namespace AnimeStudio
+     public class SerializedSubProgram
+     {
+         public uint m_BlobIndex;
++        public int m_ResearchDependentBlobIndex = -1;
++        public byte[] m_ResearchTrailer;
+         public ParserBindChannels m_Channels;
+         public ushort[] m_KeywordIndices;
++        public ushort[] m_GlobalKeywordIndices;
++        public ushort[] m_LocalKeywordIndices;
+         public sbyte m_ShaderHardwareTier;
+         public ShaderGpuProgramType m_GpuProgramType;
+         public SerializedProgramParameters m_Parameters;
+@@ -671,10 +687,10 @@ namespace AnimeStudio
+         public List<UAVParameter> m_UAVParams;
+         public List<SamplerParameter> m_Samplers;
+ 
+-        public static bool HasGlobalLocalKeywordIndices(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "450A058C218DAF000647948F2F59DA6D", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
+-        public static bool HasInstancedStructuredBuffers(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
+-        public static bool HasIsAdditionalBlob(SerializedType type) => type.Match("B239746E4EC6E4D6D7BA27C84178610A", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
+-        public static bool HasProgramHash(SerializedType type) => type.Match("66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0");
++        public static bool HasGlobalLocalKeywordIndices(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "450A058C218DAF000647948F2F59DA6D", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
++        public static bool HasInstancedStructuredBuffers(SerializedType type) => type.Match("E99740711222CD922E9A6F92FF1EB07A", "B239746E4EC6E4D6D7BA27C84178610A", "3FD560648A91A99210D5DDF2BE320536", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
++        public static bool HasIsAdditionalBlob(SerializedType type) => type.Match("B239746E4EC6E4D6D7BA27C84178610A", "66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
++        public static bool HasProgramHash(SerializedType type) => type.Match("66839B5040F09A101A02DDDC9E522F23", "0B07D09734C07EBABF387D3CBC8BEBF0", "8EA866E8248B6A3228054C208F671D38");
+ 
+         public SerializedSubProgram(ObjectReader reader)
+         {
+@@ -686,6 +702,7 @@ namespace AnimeStudio
+             }
+ 
+             m_BlobIndex = reader.ReadUInt32();
++            if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE") == "1") Console.Error.WriteLine("SUBPROGRAM offset="+(reader.Position-reader.byteStart));
+             if (HasIsAdditionalBlob(reader.serializedType))
+             {
+                 var m_IsAdditionalBlob = reader.ReadBoolean();
+@@ -695,7 +712,7 @@ namespace AnimeStudio
+             if (HasProgramHash(reader.serializedType))
+             {
+                 var m_ProgramHash = new Hash128(reader);
+-                var m_DependentBlobIndex = reader.ReadInt32();
++                m_ResearchDependentBlobIndex = reader.ReadInt32();
+             }
+ 
+             m_Channels = new ParserBindChannels(reader);
+@@ -706,6 +723,8 @@ namespace AnimeStudio
+                 reader.AlignStream();
+                 var m_LocalKeywordIndices = reader.ReadUInt16Array();
+                 reader.AlignStream();
++                this.m_GlobalKeywordIndices = m_GlobalKeywordIndices;
++                this.m_LocalKeywordIndices = m_LocalKeywordIndices;
+             }
+             else
+             {
+@@ -744,6 +763,7 @@ namespace AnimeStudio
+                 try
+                 {
+                     int numVectorParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numVectorParams="+numVectorParams+" @"+reader.Position);
+                     m_VectorParams = new List<VectorParameter>();
+                     for (int i = 0; i < numVectorParams; i++)
+                     {
+@@ -751,6 +771,7 @@ namespace AnimeStudio
+                     }
+ 
+                     int numMatrixParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numMatrixParams="+numMatrixParams+" @"+reader.Position);
+                     m_MatrixParams = new List<MatrixParameter>();
+                     for (int i = 0; i < numMatrixParams; i++)
+                     {
+@@ -758,6 +779,7 @@ namespace AnimeStudio
+                     }
+ 
+                     int numTextureParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numTextureParams="+numTextureParams+" @"+reader.Position);
+                     m_TextureParams = new List<TextureParameter>();
+                     for (int i = 0; i < numTextureParams; i++)
+                     {
+@@ -765,6 +787,7 @@ namespace AnimeStudio
+                     }
+ 
+                     int numBufferParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numBufferParams="+numBufferParams+" @"+reader.Position);
+                     m_BufferParams = new List<BufferBinding>();
+                     for (int i = 0; i < numBufferParams; i++)
+                     {
+@@ -772,6 +795,7 @@ namespace AnimeStudio
+                     }
+ 
+                     int numConstantBuffers = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numConstantBuffers="+numConstantBuffers+" @"+reader.Position);
+                     m_ConstantBuffers = new List<ConstantBuffer>();
+                     for (int i = 0; i < numConstantBuffers; i++)
+                     {
+@@ -779,6 +803,7 @@ namespace AnimeStudio
+                     }
+ 
+                     int numConstantBufferBindings = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numConstantBufferBindings="+numConstantBufferBindings+" @"+reader.Position);
+                     m_ConstantBufferBindings = new List<BufferBinding>();
+                     for (int i = 0; i < numConstantBufferBindings; i++)
+                     {
+@@ -786,6 +811,7 @@ namespace AnimeStudio
+                     }
+ 
+                     int numUAVParams = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numUAVParams="+numUAVParams+" @"+reader.Position);
+                     m_UAVParams = new List<UAVParameter>();
+                     for (int i = 0; i < numUAVParams; i++)
+                     {
+@@ -795,6 +821,7 @@ namespace AnimeStudio
+                     if (version[0] >= 2017) //2017 and up
+                     {
+                         int numSamplers = reader.ReadInt32();
++if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE")=="1") Console.Error.WriteLine("numSamplers="+numSamplers+" @"+reader.Position);
+                         m_Samplers = new List<SamplerParameter>();
+                         for (int i = 0; i < numSamplers; i++)
+                         {
+@@ -812,7 +839,7 @@ namespace AnimeStudio
+             {
+                 if (version[0] > 2017 || (version[0] == 2017 && version[1] >= 2)) //2017.2 and up
+                 {
+-                    if (version[0] >= 2021) //2021.1 and up
++                    if (version[0] >= 2021 || reader.serializedType.Match("8EA866E8248B6A3228054C208F671D38")) //2021.1 and up, GI modern layout
+                     {
+                         var m_ShaderRequirements = reader.ReadInt64();
+                     }
+@@ -831,6 +858,8 @@ namespace AnimeStudio
+                         m_InstancedStructuredBuffers.Add(new ConstantBuffer(reader));
+                     }
+                 }
++                if (reader.serializedType.Match("8EA866E8248B6A3228054C208F671D38"))
++                    m_ResearchTrailer = reader.ReadBytes(16); // opaque modern trailer; semantics not yet established
+             }
+         }
+     }
+@@ -873,6 +902,7 @@ namespace AnimeStudio
+             }
+ 
+             int numSubPrograms = reader.ReadInt32();
++            if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE") == "1") Console.Error.WriteLine("PROGRAM offset="+(reader.Position-reader.byteStart));
+             m_SubPrograms = new List<SerializedSubProgram>();
+             for (int i = 0; i < numSubPrograms; i++)
+             {
+@@ -939,6 +969,7 @@ namespace AnimeStudio
+         public SerializedProgram progHull;
+         public SerializedProgram progDomain;
+         public SerializedProgram progRayTracing;
++        public SerializedProgram[] m_ResearchExtraPrograms; // GI modern layout: stage meanings not yet established
+         public bool m_HasInstancingVariant;
+         public string m_UseName;
+         public string m_Name;
+@@ -978,8 +1009,10 @@ namespace AnimeStudio
+             }
+ 
+             m_Type = (PassType)reader.ReadInt32();
++            if (Environment.GetEnvironmentVariable("HOYO_TRACE_LAYOUT")=="1") Console.Error.WriteLine("PASS state start="+(reader.Position-reader.byteStart));
+             m_State = new SerializedShaderState(reader);
+             m_ProgramMask = reader.ReadUInt32();
++            if (Environment.GetEnvironmentVariable("HOYO_SR_TRACE") == "1") Console.Error.WriteLine("MASK offset="+(reader.Position-reader.byteStart));
+             progVertex = new SerializedProgram(reader);
+             progFragment = new SerializedProgram(reader);
+             progGeometry = new SerializedProgram(reader);
+@@ -989,6 +1022,9 @@ namespace AnimeStudio
+             {
+                 progRayTracing = new SerializedProgram(reader);
+             }
++            if (reader.serializedType.Match("8EA866E8248B6A3228054C208F671D38"))
++                m_ResearchExtraPrograms = new[] { new SerializedProgram(reader), new SerializedProgram(reader), new SerializedProgram(reader) };
++            if (Environment.GetEnvironmentVariable("HOYO_TRACE_LAYOUT") == "1") Console.Error.WriteLine($"PASS programs end offset={reader.Position-reader.byteStart}");
+             m_HasInstancingVariant = reader.ReadBoolean();
+             if (version[0] >= 2018) //2018 and up
+             {
+@@ -1008,7 +1044,8 @@ namespace AnimeStudio
+             m_Name = reader.ReadAlignedString();
+             m_TextureName = reader.ReadAlignedString();
+             m_Tags = new SerializedTagMap(reader);
+-            if (version[0] == 2021 && version[1] >= 2) //2021.2 ~2021.x
++            if (Environment.GetEnvironmentVariable("HOYO_TRACE_LAYOUT") == "1") Console.Error.WriteLine($"PASS tags end offset={reader.Position-reader.byteStart} version={string.Join(".",version)}");
++            if ((version[0] == 2021 && version[1] >= 2) || Environment.GetEnvironmentVariable("HOYO_SR_PASS_MASK")=="1") // explicit research layout
+             {
+                 m_SerializedKeywordStateMask = reader.ReadUInt16Array();
+                 reader.AlignStream();
+@@ -1040,14 +1077,16 @@ namespace AnimeStudio
+         public SerializedSubShader(ObjectReader reader)
+         {
+             int numPasses = reader.ReadInt32();
++            if (Environment.GetEnvironmentVariable("HOYO_TRACE_LAYOUT") == "1") Console.Error.WriteLine($"SUBSHADER count={numPasses} offset={reader.Position-reader.byteStart}");
+             m_Passes = new List<SerializedPass>();
+             for (int i = 0; i < numPasses; i++)
+             {
+                 m_Passes.Add(new SerializedPass(reader));
+             }
+-
++            if (Environment.GetEnvironmentVariable("HOYO_TRACE_LAYOUT") == "1") Console.Error.WriteLine($"SUBSHADER afterpasses offset={reader.Position-reader.byteStart}");
+             m_Tags = new SerializedTagMap(reader);
+             m_LOD = reader.ReadInt32();
++            if (Environment.GetEnvironmentVariable("HOYO_TRACE_LAYOUT") == "1") Console.Error.WriteLine($"SUBSHADER end offset={reader.Position-reader.byteStart}");
+         }
+     }
+ 
+@@ -1118,6 +1157,7 @@ namespace AnimeStudio
+             m_FallbackName = reader.ReadAlignedString();
+ 
+             int numDependencies = reader.ReadInt32();
++            if (Environment.GetEnvironmentVariable("HOYO_TRACE_LAYOUT") == "1") Console.Error.WriteLine($"LAYOUT name={m_Name} editor={m_CustomEditorName} fallback={m_FallbackName} dependencies={numDependencies} offset={reader.Position-reader.byteStart}");
+             m_Dependencies = new List<SerializedShaderDependency>();
+             for (int i = 0; i < numDependencies; i++)
+             {
+@@ -1254,10 +1294,9 @@ namespace AnimeStudio
+                 try
+                 {
+                     m_ParsedForm = new SerializedShader(reader);
+-                } catch (System.IO.EndOfStreamException)
++                } catch (System.IO.EndOfStreamException e)
+                 {
+-                    Logger.Error($"Cannot parse shader, no more bytes left for asset {reader.assetsFile.fileName} of {reader.assetsFile.originalPath} at path {reader.m_PathID}.");
+-                    return;
++                    throw new System.IO.InvalidDataException($"Shader layout mismatch at {reader.Position-reader.byteStart}",e);
+                 }
+                 if (reader.Game.Type.IsArknightsEndfieldCB3() || reader.Game.Type.IsArknightsEndfield())
+                 {
+@@ -1274,6 +1313,7 @@ namespace AnimeStudio
+                     }
+                     reader.AlignStream();
+                 }
++                if (Environment.GetEnvironmentVariable("HOYO_SR_PLATFORM_PREFIX8")=="1") { if (reader.ReadUInt32()!=0 || reader.ReadUInt32()!=0) throw new InvalidDataException("Unrecognized SR platform prefix"); }
+                 platforms = reader.ReadUInt32Array().Select(x => (ShaderCompilerPlatform)x).ToArray();
+                 if (reader.Game.Type.IsSRGroup())
+                 {
+@@ -1302,7 +1342,7 @@ namespace AnimeStudio
+ 
+                     compressedBlob = reader.ReadUInt8Array();
+                     reader.AlignStream();
+-                    if (reader.Game.Type.IsGISubGroup())
++                    if (reader.Game.Type.IsGISubGroup() || (reader.Game.Type==GameType.BH3 && Environment.GetEnvironmentVariable("HOYO_BH3_SENTINEL")=="1"))
+                     {
+                         if (BinaryPrimitives.ReadInt32LittleEndian(compressedBlob) == -1)
+                         {
+@@ -1352,6 +1392,7 @@ namespace AnimeStudio
+ 
+                 var m_ShaderIsBaked = reader.ReadBoolean();
+                 reader.AlignStream();
++                if (Environment.GetEnvironmentVariable("HOYO_SR_PLATFORM_PREFIX8")=="1" && reader.BytesLeft()==4) { uint opaqueTrailer = reader.ReadUInt32(); if (opaqueTrailer > 1) throw new InvalidDataException("Unknown SR trailer word: "+opaqueTrailer); }
+             }
+             else
+             {

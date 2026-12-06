@@ -690,7 +690,7 @@ func (a *App) renderStatsEntry(c *ui.Context, code string) {
 		return
 	}
 	label := map[string]string{"nap": "调频统计", "hkrpg": "跃迁统计", "hk4e": "祈愿记录"}[code]
-	if ui.Button(c, label).Key("account-stats-entry").Clicked() {
+	if ui.Button(c, label+" ›").Key("account-stats-entry").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
 		a.openAccount(code)
 		a.accountState().manageAuth = false
 	}

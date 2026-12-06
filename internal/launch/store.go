@@ -103,6 +103,9 @@ type Manager struct {
 	Root   string
 	paths  Paths
 	system serviceManager
+	// PrepareSnapshot is configured once before this manager is used. A failure
+	// aborts before writing a session or starting a service.
+	PrepareSnapshot func(Snapshot) (Snapshot, error)
 }
 
 // New's root is the application's data directory, NOT the launch profile directory.

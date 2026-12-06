@@ -101,56 +101,10 @@ func swatch(dark bool, n uint32) ui.Color {
 	return ui.RGB(uint8(n>>16), uint8(n>>8), uint8(n))
 }
 
-// SuperellipsePath returns a true fourth-power corner outline, not a
+// SuperellipsePath returns a shared superellipse corner outline, not a
 // platform-dependent Radius. extent is the corner's square extent in DIPs.
 func SuperellipsePath(r ui.Rect, extent float32) *ui.Path {
-	extent = min(extent, r.W/2, r.H/2)
-	p := &ui.Path{}
-	centers := [][2]float32{{r.X + r.W - extent, r.Y + extent}, {r.X + r.W - extent, r.Y + r.H - extent}, {r.X + extent, r.Y + r.H - extent}, {r.X + extent, r.Y + extent}}
-	for corner, c := range centers {
-		for i := 0; i <= 48; i++ {
-			theta := -math.Pi/2 + float64(corner)*math.Pi/2 + float64(i)*math.Pi/96
-			co, si := math.Cos(theta), math.Sin(theta)
-			x := c[0] + extent*float32(math.Copysign(math.Sqrt(math.Abs(co)), co))
-			y := c[1] + extent*float32(math.Copysign(math.Sqrt(math.Abs(si)), si))
-			if corner == 0 && i == 0 {
-				p.MoveTo(x, y)
-			} else {
-				p.LineTo(x, y)
-			}
-		}
-	}
-	return p.Close()
-}
-func cornerMasks(p *ui.Painter, r ui.Rect, extent float32, color ui.Color, all bool) {
-	extent = min(extent, r.W/2, r.H/2)
-	for _, corner := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
-		right, bottom := corner[0], corner[1]
-		if bottom && !all {
-			continue
-		}
-		point := func(x, y float32) (float32, float32) {
-			if right {
-				x = r.W - x
-			}
-			if bottom {
-				y = r.H - y
-			}
-			return r.X + x, r.Y + y
-		}
-		path := &ui.Path{}
-		x, y := point(0, 0)
-		path.MoveTo(x, y)
-		for i := 0; i <= 96; i++ {
-			angle := float64(i) * math.Pi / 192
-			x = extent * (1 - float32(math.Sqrt(math.Sin(angle))))
-			y = extent * (1 - float32(math.Sqrt(math.Cos(angle))))
-			x, y = point(x, y)
-			path.LineTo(x, y)
-		}
-		path.Close()
-		p.FillPath(path, color)
-	}
+	return ui.RoundedSuperellipse(r, [4]float32{extent, extent, extent, extent}).Path()
 }
 func themeGlyph(c *ui.Context, light bool, color ui.Color) {
 	ui.Box(c).Size(24, 24).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -193,6 +147,7 @@ func (a *App) colors(c *ui.Context) (bool, func(uint32) ui.Color) {
 	t.Font = desktopFont
 	t.FontSize = 14
 	t.Radius = 14
+	t.SuperellipseCorners = true
 	c.SetTheme(t)
 	return dark, color
 }

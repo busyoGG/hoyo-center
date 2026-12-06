@@ -30,6 +30,8 @@ type App struct {
 	OnSelect       func(string)
 	OnReady        func()
 
+	shaderPages                             map[string]*shaderPage
+	shaderGame                              string
 	pages                                   map[string]*page
 	theme                                   appearance
 	tray                                    *mygo.Tray
@@ -78,6 +80,12 @@ func (a *App) SelectGame(code string) {
 	if a.game(code) == nil {
 		return
 	}
+	// Sidebar selection always opens game details, never a shared subpage.
+	if s := accountUIs[a]; s != nil {
+		s.show = false
+	}
+	a.closePlaytime()
+	a.shaderGame = ""
 	a.SelectedCode = code
 	a.page(code)
 	if a.OnSelect != nil {
@@ -174,6 +182,11 @@ func (a *App) Run() error {
 	return err
 }
 func (a *App) hasTasks() bool {
+	for _, p := range a.shaderPages {
+		if p.busy || p.picking {
+			return true
+		}
+	}
 	for _, p := range a.pages {
 		if p.Busy || p.Reading || p.Querying || p.Picking {
 			return true

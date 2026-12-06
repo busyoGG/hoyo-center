@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/busyoGG/hoyo-center/internal/launch"
+	"github.com/busyoGG/hoyo-center/internal/shader"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -56,6 +58,9 @@ func (a *App) initLaunch() {
 	mygo.App.OnQuit(func() { close(s.done); delete(launchUIs, a) })
 	go func() {
 		m, err := launch.New(root)
+		if err == nil {
+			err = shader.ConfigureManager(m)
+		}
 		a.Update(func() {
 			if launchUIs[a] != s {
 				return
@@ -74,7 +79,7 @@ func (a *App) initLaunch() {
 			case <-s.done:
 				return
 			case <-ticker.C:
-				a.Update(func() {
+				mygo.RunOnMain(func() {
 					if launchUIs[a] == s {
 						a.pollLaunch()
 					}
@@ -97,17 +102,10 @@ func (a *App) pollLaunch() {
 	}
 	go func() {
 		available := launch.Available()
-		type result struct {
-			session    *launch.Session
-			profiles   []launch.Profile
-			def        string
-			err        error
-			summary    launch.Summary
-			historyErr error
-		}
-		results := map[string]result{}
+
+		results := map[string]launchPollResult{}
 		for _, code := range launchGames {
-			r := result{}
+			r := launchPollResult{}
 			r.session, r.err = m.Status(code)
 			if r.err == nil {
 				r.profiles, r.err = m.Profiles(code)
@@ -122,43 +120,72 @@ func (a *App) pollLaunch() {
 			r.summary, r.historyErr = m.Playtime(code)
 			results[code] = r
 		}
-		a.Update(func() {
+		mygo.RunOnMain(func() {
 			if launchUIs[a] != s {
 				return
 			}
 			s.polling = false
-			s.ready = available == nil
-			if available != nil {
-				s.message[""] = "启动服务不可用：" + available.Error()
-			} else {
-				s.message[""] = ""
-			}
-			for code, r := range results {
-				if s.revision[code] != revisions[code] || s.pending[code] {
-					continue
-				}
-				if r.err != nil {
-					s.errors[code] = r.err.Error()
-				} else {
-					delete(s.errors, code)
-					s.known[code] = true
-					s.sessions[code] = r.session
-					s.profiles[code] = r.profiles
-					s.defaults[code] = r.def
-				}
-				p := s.calendar(code)
-				if r.historyErr != nil {
-					p.err = r.historyErr.Error()
-				} else {
-					p.err = ""
-					p.summary = r.summary
-				}
-			}
-			for _, e := range s.editors {
-				e.win.Invalidate()
+			if s.applyPoll(revisions, available, results) && a.Window != nil {
+				a.Window.Invalidate()
 			}
 		})
 	}()
+}
+
+type launchPollResult struct {
+	session    *launch.Session
+	profiles   []launch.Profile
+	def        string
+	err        error
+	summary    launch.Summary
+	historyErr error
+}
+
+// applyPoll runs on the UI thread. Polling alone must not rebuild the view.
+func (s *launchUIState) applyPoll(revisions map[string]uint64, available error, results map[string]launchPollResult) bool {
+	changed := s.ready != (available == nil)
+	s.ready = available == nil
+	message := ""
+	if available != nil {
+		message = "启动服务不可用：" + available.Error()
+	}
+	changed = changed || s.message[""] != message
+	s.message[""] = message
+	for code, r := range results {
+		if s.revision[code] != revisions[code] || s.pending[code] {
+			continue
+		}
+		errorText := ""
+		if r.err != nil {
+			errorText = r.err.Error()
+		}
+		gameChanged := s.errors[code] != errorText
+		if r.err != nil {
+			s.errors[code] = errorText
+		} else {
+			gameChanged = gameChanged || !s.known[code] ||
+				!reflect.DeepEqual(s.sessions[code], r.session) ||
+				!reflect.DeepEqual(s.profiles[code], r.profiles) || s.defaults[code] != r.def
+			delete(s.errors, code)
+			s.known[code] = true
+			s.sessions[code], s.profiles[code], s.defaults[code] = r.session, r.profiles, r.def
+		}
+		p := s.calendar(code)
+		historyError := ""
+		if r.historyErr != nil {
+			historyError = r.historyErr.Error()
+		}
+		changed = changed || gameChanged || p.err != historyError
+		p.err = historyError
+		if r.historyErr == nil {
+			changed = changed || !reflect.DeepEqual(p.summary, r.summary)
+			p.summary = r.summary
+		}
+		if e := s.editors[code]; e != nil && gameChanged {
+			e.win.Invalidate()
+		}
+	}
+	return changed
 }
 
 func (a *App) gameBlocked(code string) bool {
@@ -290,14 +317,6 @@ func (a *App) renderLaunch(c *ui.Context, code string) {
 			}
 		}
 		ui.Text(c, message).FontSize(12).TextColor(c.Theme().TextMuted)
-		p := s.calendar(code)
-		total := formatPlaytime(p.summary.TotalMS)
-		if p.err != "" {
-			total = "统计不可用"
-		}
-		if ui.Button(c, "累计游玩 "+total+" · 游玩记录 ›").Radius(14).Clicked() {
-			a.openPlaytime(code)
-		}
 		if s.confirming[code] {
 			ui.Column(c).Padding(12).Gap(8).Radius(18).Background(c.Theme().Surface).Children(func() {
 				ui.Text(c, "确认强制停止整个受管会话？未保存进度可能丢失。将停止游戏、前置脚本与清理脚本；共享 Prefix 可能影响其他程序，外部委托进程可能无法停止。")
@@ -524,6 +543,7 @@ func (e *launchEditor) load(p launch.Profile) {
 	}
 	e.environment = nil
 	e.compatibility = p.Method.Kind == "compatibility"
+	e.advanced = true
 	e.proton = false
 	e.wait = true
 	e.gamemode = false
@@ -584,6 +604,49 @@ func joinLaunchWords(words []string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// Keep the API switch and editable arguments in sync without changing a profile
+// merely by opening it. All unrelated arguments retain their order and values.
+func (e *launchEditor) setDX12(enabled bool) error {
+	args, err := launch.SplitWords(e.value("args"))
+	if err != nil {
+		return fmt.Errorf("参数：%w", err)
+	}
+	kept := make([]string, 0, len(args)+1)
+	for _, arg := range args {
+		switch arg {
+		case "-use-d3d12", "-force-d3d12", "-force-d3d11", "-use-d3d11":
+		default:
+			kept = append(kept, arg)
+		}
+	}
+	api := "-force-d3d11"
+	if enabled {
+		api = "-use-d3d12"
+	}
+	e.set("args", joinLaunchWords(append(kept, api)))
+	return nil
+}
+
+func (e *launchEditor) renderGraphicsAPI(c *ui.Context) {
+	args, err := launch.SplitWords(e.value("args"))
+	dx12 := false
+	for _, arg := range args {
+		if arg == "-use-d3d12" || arg == "-force-d3d12" {
+			dx12 = true
+		}
+	}
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		if ui.Switch(c, &dx12).Label("使用 DX12 启动").Disabled(err != nil).Changed() {
+			if err := e.setDX12(dx12); err != nil {
+				e.message = err.Error()
+			}
+		}
+		ui.Text(c, "使用 DX12 启动")
+	})
+	ui.Text(c, "开启使用 -use-d3d12；关闭使用 -force-d3d11。保存方案后生效，不自动启动游戏。").FontSize(12)
+}
+
 func (e *launchEditor) draft() (launch.Profile, error) {
 	p := e.profile
 	p.Name = e.value("name")
@@ -889,6 +952,7 @@ func (e *launchEditor) view(c *ui.Context) {
 						c.Invalidate()
 					}
 					if e.advanced {
+						e.renderGraphicsAPI(c)
 						ui.Text(c, "性能选项遵循工具；同步机制可通过兼容工具支持的环境变量配置。").FontSize(12)
 						ui.Row(c).Gap(16).Children(func() { ui.Checkbox(c, &e.gamemode, "GameMode"); ui.Checkbox(c, &e.mangohud, "启用 MangoHud") })
 						if e.mangohud {
