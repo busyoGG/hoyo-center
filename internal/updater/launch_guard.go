@@ -2,6 +2,7 @@ package updater
 
 import (
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -10,14 +11,7 @@ import (
 // This lock is shared with native launch.Manager and the Rust launch store.
 // Do not touch Prefixes or run a service manager from an updater task. Running
 // and unknown sessions must first be resolved by the launch UI.
-func launchStateDir() string {
-	state := os.Getenv("XDG_STATE_HOME")
-	if state == "" {
-		home, _ := os.UserHomeDir()
-		state = filepath.Join(home, ".local/state")
-	}
-	return filepath.Join(state, "hoyo-center")
-}
+func launchStateDir() string { return apppaths.State() }
 func blocksLaunch(op string) bool {
 	switch op {
 	case "apply", "set-path", "install-apply", "install-retry", "repair-check", "repair-apply":

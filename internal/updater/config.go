@@ -2,6 +2,7 @@ package updater
 
 import (
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -64,11 +65,7 @@ func loadConfig(root string) (Config, error) {
 		}
 		return filepath.Join(root, s)
 	}
-	home, e := os.UserHomeDir()
-	if e != nil {
-		return c, e
-	}
-	cache := filepath.Join(home, ".cache/hoyo_center")
+	cache := apppaths.Root()
 	if str(v["cacheDir"]) != "" {
 		cache = resolve("cacheDir", "")
 	}

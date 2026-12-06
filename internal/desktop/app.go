@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"os"
 	"path/filepath"
 	"sync"
@@ -109,15 +110,18 @@ func (a *App) show() {
 	}
 }
 func (a *App) Run() error {
+	var err error
 	_ = systemFont()
 	mygo.App.SetName("Hoyo Center")
-	// Roots are independent instances, while repeated launches of one root reopen it.
-	hash := sha256.Sum256([]byte(a.Root))
-	base, err := os.UserConfigDir()
-	if err != nil {
+	mygo.App.SetPath(mygo.PathCache, apppaths.Root())
+	mygo.App.SetPath(mygo.PathLogs, apppaths.Path("logs"))
+	mygo.App.SetPath(mygo.PathTemp, apppaths.Path("tmp"))
+	if err := os.MkdirAll(apppaths.Path("tmp"), 0700); err != nil {
 		return err
 	}
-	mygo.App.SetPath(mygo.PathUserData, filepath.Join(base, "hoyo-center", "instances", fmt.Sprintf("%x", hash[:8])))
+	// Roots are independent instances, while repeated launches of one root reopen it.
+	hash := sha256.Sum256([]byte(a.Root))
+	mygo.App.SetPath(mygo.PathUserData, filepath.Join(apppaths.Root(), "instances", fmt.Sprintf("%x", hash[:8])))
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}

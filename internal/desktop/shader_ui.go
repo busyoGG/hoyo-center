@@ -3,7 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"os"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"path/filepath"
 
 	"github.com/busyoGG/hoyo-center/internal/launch"
@@ -113,17 +113,7 @@ func (a *App) startShader(code string) {
 		p.message = "请先选择阶段归档和预热工具"
 		return
 	}
-	cache, e := os.UserCacheDir()
-	if e != nil {
-		p.message = e.Error()
-		return
-	}
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		home, _ := os.UserHomeDir()
-		data = filepath.Join(home, ".local/share")
-	}
-	o := shader.Options{Game: code, Archive: p.archive, Probe: p.probe, GameVersion: g.Version, Tool: profile.Method.Tool, CacheRoot: filepath.Join(cache, "hoyo_center/shaders"), DataRoot: filepath.Join(data, "hoyo-center/shaders")}
+	o := shader.Options{Game: code, Archive: p.archive, Probe: p.probe, GameVersion: g.Version, Tool: profile.Method.Tool, CacheRoot: apppaths.Path("shaders"), DataRoot: filepath.Join(apppaths.Data(), "shaders")}
 	p.lastOptions = o
 	ctx, cancel := context.WithCancel(a.ctx)
 	p.cancel = cancel
@@ -157,16 +147,12 @@ func (a *App) refreshShaderLibraries(code string) {
 	if p.busy || p.picking {
 		return
 	}
-	root, err := os.UserCacheDir()
-	if err != nil {
-		p.message = err.Error()
-		return
-	}
+
 	p.busy = true
 	a.tasks.Add(1)
 	go func() {
 		defer a.tasks.Done()
-		rows, err := shader.Published(filepath.Join(root, "hoyo_center/shaders"), code)
+		rows, err := shader.Published(apppaths.Path("shaders"), code)
 		a.Update(func() {
 			p.busy = false
 			if err != nil {

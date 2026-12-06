@@ -30,7 +30,7 @@ func putFile(t *testing.T, p string, b []byte) {
 func setup(t *testing.T) *Engine {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	t.Setenv("HOME", root)
 	must(t, atomicJSON(filepath.Join(root, "config.json"), map[string]any{"cacheDir": "cache"}))
 	must(t, atomicJSON(filepath.Join(root, "games.json"), []any{map[string]any{"code": "hyg", "name": "星布谷地", "dir": nil, "config": nil, "custom": "keep"}}))
 	e, err := New(root)

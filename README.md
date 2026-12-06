@@ -101,7 +101,7 @@ install -Dm755 dist/hoyo-center \
   "$HOME/.local/bin/hoyo-center"
 install -Dm644 internal/desktop/assets/app/miyoushe.png \
   "$HOME/.local/share/icons/hicolor/512x512/apps/hoyo-center.png"
-mkdir -p "$HOME/.local/share/hoyo_center"
+mkdir -p "$HOME/.cache/hoyo_center"
 ```
 
 图片已内嵌到程序；此处额外安装的图标用于应用菜单。程序可以脱离源码目录运行，无需复制旧后端或示例配置。
@@ -116,19 +116,29 @@ Type=Application
 Name=Hoyo Center
 Name[zh_CN]=Hoyo Center
 Comment=更新、预下载、安装与修复游戏
-Exec="$HOME/.local/bin/hoyo-center" "$HOME/.local/share/hoyo_center"
+Exec="$HOME/.local/bin/hoyo-center" "$HOME/.cache/hoyo_center"
 Icon=hoyo-center
 Terminal=false
 Categories=Game;
 StartupWMClass=hoyo-center
 EOF
 
-"$HOME/.local/bin/hoyo-center" "$HOME/.local/share/hoyo_center"
+"$HOME/.local/bin/hoyo-center" "$HOME/.cache/hoyo_center"
 ```
 
-之后可在应用菜单搜索「Hoyo Center」。每次启动请使用同一个数据目录，以便读取同一份游戏路径和安装恢复记录。
+之后可在应用菜单搜索「Hoyo Center」。应用统一使用 ~/.cache/hoyo_center，不再按程序所在目录保存数据。
 
-首次启动后，点击游戏下方的「选择安装位置」接入已有游戏或预览首次安装；不会自动扫描游戏目录，也不会自动开始下载。此安装方式将配置、日志和恢复记录保存在 `~/.local/share/hoyo_center/`，下载缓存仍在 `~/.cache/hoyo_center/`。关闭窗口后程序仍在托盘运行，彻底退出请使用托盘菜单；独立 Wayland 合成器需有支持 StatusNotifierItem 的状态栏／托盘和通知服务。
+首次启动后，点击游戏下方的「选择安装位置」接入已有游戏或预览首次安装；不会自动扫描游戏目录，也不会自动开始下载。
+
+所有应用配置与缓存统一存放在 ~/.cache/hoyo_center：
+
+- config/：启动方案、外观偏好；根目录 config.json、games.json：更新设置和游戏位置。
+- state/：账号快照、游玩记录、启动会话和研究数据；data/：着色器归档和快捷方式图标。
+- shaders/、artwork/、chunks/、update-temp/、full/：预编译库、图片和下载缓存；logs/、instances/、tmp/：日志、窗口状态和临时文件。
+
+旧数据直接移动，不保留旧路径或兼容软链接。系统钥匙串、游戏文件、Wine Prefix、菜单和桌面入口不搬迁。**此目录包含配置、账号快照和游玩记录，不能把整个目录作为可丢弃缓存清空。**
+
+关闭窗口后程序仍在托盘运行，彻底退出请使用托盘菜单；独立 Wayland 合成器需有支持 StatusNotifierItem 的状态栏／托盘和通知服务。
 
 ### 5. 更新程序
 

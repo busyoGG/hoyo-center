@@ -10,7 +10,7 @@ import (
 )
 
 func TestConfiguredManagerUnactivatedAndCorruptReceipt(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	root := t.TempDir()
 	m, err := launch.NewWithPaths(root, launch.Paths{Profiles: filepath.Join(root, "profiles.json"), State: filepath.Join(root, "state"), Executable: "/not-executed"})
 	if err != nil {

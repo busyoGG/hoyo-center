@@ -34,14 +34,7 @@ func main() {
 	}
 }
 
-func defaultProfiles() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "launch.json"
-	}
-	return filepath.Join(dir, "hoyo-center", "launch.json")
-}
-
+func defaultProfiles() string { return launch.ProfilePath() }
 func pick(store launch.ProfileStore, game, name string) (launch.Profile, error) {
 	profiles := store.ForGame(game)
 	if len(profiles) == 0 {
@@ -96,9 +89,9 @@ func run(profileFile, game, name, captureDir, layerDir string, printOnly bool) e
 		env[k] = v
 	}
 	additions := map[string]string{
-		"VK_LAYER_PATH":         layerDir,
-		"VK_INSTANCE_LAYERS":    "VK_LAYER_hoyo_PSOCapture",
-		"HOYO_NAP_PSO_LOG":      filepath.Join(captureDir, "pso.jsonl"),
+		"VK_LAYER_PATH":          layerDir,
+		"VK_INSTANCE_LAYERS":     "VK_LAYER_hoyo_PSOCapture",
+		"HOYO_NAP_PSO_LOG":       filepath.Join(captureDir, "pso.jsonl"),
 		"VKD3D_SHADER_DUMP_PATH": filepath.Join(captureDir, "spv"),
 	}
 	for k, v := range additions {

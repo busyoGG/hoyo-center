@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"embed"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"math"
 	"os"
 	"path/filepath"
@@ -33,8 +34,7 @@ func picture(path string) *ui.Bitmap {
 type appearance struct{ Mode, Path string }
 
 func loadAppearance() appearance {
-	base, _ := os.UserConfigDir()
-	path := filepath.Join(base, "hoyo-center", "appearance")
+	path := filepath.Join(apppaths.Config(), "appearance")
 	b, _ := os.ReadFile(path)
 	mode := strings.TrimSpace(string(b))
 	if mode != "dark" && mode != "light" {

@@ -5,9 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"image"
-	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -104,14 +103,7 @@ type accountUIState struct {
 func newAccountUI() *accountUIState {
 	return &accountUIState{tab: "nap", games: map[string]*accountGameUI{}, vault: account.NewVault(), client: account.NewClient(), store: account.NewSnapshotStore(accountStateDir())}
 }
-func accountStateDir() string {
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" || !filepath.IsAbs(base) {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(base, "hoyo-center")
-}
+func accountStateDir() string { return apppaths.State() }
 func (a *App) accountState() *accountUIState {
 	s := accountUIs[a]
 	if s == nil {

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"io"
 	"net/http"
 	"net/url"
@@ -57,9 +58,8 @@ func (a *App) gachaIcon(raw string) *ui.Bitmap {
 	}
 	go func() {
 		var bitmap *ui.Bitmap
-		base, _ := os.UserCacheDir()
 		sum := sha256.Sum256([]byte(raw))
-		path := filepath.Join(base, "hoyo_center", "artwork", fmt.Sprintf("%x.img", sum[:]))
+		path := filepath.Join(apppaths.Root(), "artwork", fmt.Sprintf("%x.img", sum[:]))
 		b, err := os.ReadFile(path)
 		if err == nil {
 			bitmap, _ = ui.DecodeBitmap(b)

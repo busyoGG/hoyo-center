@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"github.com/busyoGG/hoyo-center/internal/shader"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/busyoGG/hoyo-center/internal/desktop"
@@ -21,6 +23,40 @@ func main() {
 	os.Exit(code)
 }
 func run(args []string) (int, error) {
+	// Help/version never migrate data. All operational entry points share storage.
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "--version") {
+		if args[0] == "--version" {
+			fmt.Println("Hoyo Center 0.1.0 (Go + MyGo)")
+		} else {
+			fmt.Println("Hoyo Center — native Go + MyGo desktop\nUsage: hoyo-center [LEGACY_DATA_DIRECTORY]\n       hoyo-center --launch GAME [--profile ID]\n       hoyo-center --shader-prewarm --help\nStorage: ~/.cache/hoyo_center")
+		}
+		return 0, nil
+	}
+	legacy := ""
+	if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
+		legacy = args[0]
+	}
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--data-dir" {
+			legacy = args[i+1]
+		}
+	}
+	if legacy == "" {
+		if exe, e := os.Executable(); e == nil {
+			legacy = filepath.Dir(exe)
+		}
+	}
+	root, err := apppaths.Prepare(legacy)
+	if err != nil {
+		return 1, fmt.Errorf("统一应用存储目录：%w", err)
+	}
+	args = append([]string(nil), args...)
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--data-dir" {
+			args[i+1] = root
+		}
+	}
+
 	if len(args) > 0 && args[0] == "--shader-prewarm" {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
@@ -30,36 +66,11 @@ func run(args []string) (int, error) {
 		return 0, nil
 	}
 	// Internal launch services and shortcuts must branch before initializing MyGo.
-	exe, err := os.Executable()
-	if err != nil {
-		return 1, err
-	}
-	if handled, code, err := launch.HandleArgs(args, filepath.Dir(exe), shader.ConfigureManager); handled {
+	if handled, code, err := launch.HandleArgs(args, root, shader.ConfigureManager); handled {
 		return code, err
 	}
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println(`Hoyo Center — native Go + MyGo desktop
-Usage: hoyo-center [DATA_DIRECTORY]
-       hoyo-center --launch GAME [--profile ID] [--data-dir DIRECTORY]
-       hoyo-center --shader-prewarm --help`)
-		return 0, nil
-	}
-	if len(args) == 1 && args[0] == "--version" {
-		fmt.Println("Hoyo Center 0.1.0 (Go + MyGo)")
-		return 0, nil
-	}
-	root := ""
 	if len(args) > 1 {
-		return 2, fmt.Errorf("只接受一个应用数据目录；快捷方式请使用 --launch")
-	}
-	if len(args) == 1 {
-		root = args[0]
-	} else {
-		exe, err := os.Executable()
-		if err != nil {
-			return 1, err
-		}
-		root = filepath.Dir(exe)
+		return 2, fmt.Errorf("只接受一个旧数据目录；快捷方式请使用 --launch")
 	}
 	app, err := desktop.New(root)
 	if err != nil {

@@ -13,7 +13,7 @@ import (
 func TestShaderEnableConfirmationDoesNotInstall(t *testing.T) {
 	a, s := launchFixture(t)
 	root := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", root)
+	t.Setenv("HOME", root)
 	m, err := launch.NewWithPaths(a.Root, launch.Paths{Profiles: filepath.Join(root, "profiles.json"), State: filepath.Join(root, "state"), Executable: "/not-run"})
 	if err != nil {
 		t.Fatal(err)

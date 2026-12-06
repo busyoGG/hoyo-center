@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -176,9 +177,9 @@ func xdg(key, fallback string) string {
 	h, _ := os.UserHomeDir()
 	return filepath.Join(h, fallback)
 }
-func StateDir() string { return filepath.Join(xdg("XDG_STATE_HOME", ".local/state"), "hoyo-center") }
+func StateDir() string { return apppaths.State() }
 func ProfilePath() string {
-	return filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "hoyo-center/launch.json")
+	return filepath.Join(apppaths.Config(), "launch.json")
 }
 func privateDir(p string) error {
 	if e := os.MkdirAll(p, 0700); e != nil {

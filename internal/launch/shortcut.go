@@ -3,6 +3,7 @@ package launch
 import (
 	"crypto/sha256"
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,7 @@ func DiscoverLocations() Locations {
 	if !isDir(desktop) || filepath.Clean(desktop) == filepath.Clean(h) {
 		desktop = ""
 	}
-	return Locations{filepath.Join(data, "applications"), desktop, filepath.Join(data, "hoyo-center/icons")}
+	return Locations{filepath.Join(data, "applications"), desktop, filepath.Join(apppaths.Data(), "icons")}
 }
 func DesktopPath(contents, home string) string {
 	for _, line := range strings.Split(contents, "\n") {

@@ -5,22 +5,15 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"github.com/busyoGG/hoyo-center/internal/launch"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-func xdg(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	h, _ := os.UserHomeDir()
-	return filepath.Join(h, fallback)
-}
 func DriverIdentity(ctx context.Context) (string, error) {
 	c, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -65,8 +58,8 @@ func CLI(ctx context.Context, args []string, output io.Writer) error {
 	flags.StringVar(&o.GameVersion, "game-version", "", "归档对应的游戏版本")
 	flags.StringVar(&profileID, "profile", "", "所选游戏的兼容层方案 ID；留空使用默认方案")
 	flags.StringVar(&profiles, "profiles", launch.ProfilePath(), "启动方案文件（只读）")
-	flags.StringVar(&o.CacheRoot, "cache-root", filepath.Join(xdg("XDG_CACHE_HOME", ".cache"), "hoyo_center/shaders"), "驱动缓存目录")
-	flags.StringVar(&o.DataRoot, "data-root", filepath.Join(xdg("XDG_DATA_HOME", ".local/share"), "hoyo-center/shaders"), "可复用 DXBC 归档目录")
+	flags.StringVar(&o.CacheRoot, "cache-root", apppaths.Path("shaders"), "驱动缓存目录")
+	flags.StringVar(&o.DataRoot, "data-root", filepath.Join(apppaths.Data(), "shaders"), "可复用 DXBC 归档目录")
 	if e := flags.Parse(args); e != nil {
 		if e == flag.ErrHelp {
 			return nil
