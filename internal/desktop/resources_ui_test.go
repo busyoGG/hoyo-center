@@ -34,7 +34,7 @@ func TestResourceCards(t *testing.T) {
 		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { ui.Text(c, "界面演示 · 非真实账号及余额"); a.renderResources(c, "nap") })
 	}
 	tt := ui.NewTester(view, 1000, 430)
-	for _, s := range []string{"账号资源", "12800", "23", "0", "刷新余额", "来源：米游社官方 · 丁尼：暂不支持（接口未返回）"} {
+	for _, s := range []string{"账号资源", "12800", "23", "0", "刷新余额", "来源：米游社官方 · 仅显示接口支持的五类货币与票券"} {
 		if !tt.HasText(s) {
 			t.Fatal("missing", s, tt.Texts())
 		}
@@ -69,9 +69,9 @@ func TestResourceCards(t *testing.T) {
 	if g.resources.balance != nil {
 		t.Fatal("role switch leaked balance")
 	}
-	for _, code := range []string{"hk4e"} {
+	for _, code := range []string{"hk4e", "hkrpg", "bh3", "hyg"} {
 		tt = ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { a.renderResources(c, code) }) }, 600, 220)
-		if !tt.HasText("余额数据源尚未接入") {
+		if tt.HasText("账号资源") || tt.HasText("余额数据源尚未接入") {
 			t.Fatal(tt.Texts())
 		}
 	}
@@ -147,7 +147,7 @@ func TestResourceNarrowAndMissingLogin(t *testing.T) {
 	}
 }
 
-func TestResourceFullDetails(t *testing.T) {
+func TestZZZResourceFullDetailsVisible(t *testing.T) {
 	a, g := resourceFixture(t)
 	g.resources.message = "界面演示 · 非真实账号及余额"
 	a.Games = append(a.Games, updater.Game{Code: "nap", Name: "绝区零", Version: "3.4.0"})
@@ -156,8 +156,8 @@ func TestResourceFullDetails(t *testing.T) {
 	for _, mode := range []string{"dark", "light"} {
 		a.theme.Mode = mode
 		tt := ui.NewTester(a.View, 1250, 1300)
-		if !tt.HasText("账号资源") || !tt.HasText("12800") {
-			t.Fatal("resource card missing from details", tt.Texts())
+		if !tt.HasText("账号资源") || !tt.HasText("刷新余额") || !tt.HasText("12800") {
+			t.Fatal("ZZZ resource card missing in details", tt.Texts())
 		}
 		if prefix := os.Getenv("HOYO_RESOURCE_FULL_PREVIEW"); prefix != "" {
 			f, e := os.Create(prefix + "-" + mode + ".png")
@@ -191,20 +191,8 @@ func TestStarResourceCardAndRoleIsolation(t *testing.T) {
 		a.colors(c)
 		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { ui.Text(c, "界面演示 · 非真实账号及余额"); a.renderResources(c, "hkrpg") })
 	}, 1000, 350)
-	for _, text := range []string{"信用点", "1234567", "刷新余额", "来源：米游社官方养成工具 · 星琼、星轨通票、星轨专票：暂不支持"} {
-		if !tt.HasText(text) {
-			t.Fatal("missing", text, tt.Texts())
-		}
-	}
-	if out := os.Getenv("HOYO_STAR_RESOURCE_PREVIEW"); out != "" {
-		f, e := os.Create(out)
-		if e != nil {
-			t.Fatal(e)
-		}
-		defer f.Close()
-		if e = png.Encode(f, tt.Image()); e != nil {
-			t.Fatal(e)
-		}
+	if tt.HasText("账号资源") || tt.HasText("信用点") || tt.HasText("1234567") {
+		t.Fatal("unfinished Star Rail resources visible", tt.Texts())
 	}
 	old := g.resources.balance
 	r := g.roles[0]

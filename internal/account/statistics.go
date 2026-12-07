@@ -157,10 +157,9 @@ func objectList(d Object, key string, r Role) ([]Object, error) {
 	return out, nil
 }
 
-// recordCookie performs the verified SToken type 1 -> web token type 4 exchange.
-// The exchanged web token and badge token are never returned by a public API or
-// persisted. A success code without the expected token is not authorization.
-func (c *Client) recordCookie(ctx context.Context, s *Session) (string, error) {
+// exchangeRecordCookie performs the official SToken type 1 -> web token type 4 exchange.
+// Success without the expected token is not authorization.
+func (c *Client) exchangeRecordCookie(ctx context.Context, s *Session) (string, error) {
 	if !validSession(s) {
 		return "", ErrCredentials
 	}
@@ -222,6 +221,9 @@ func (c *Client) starCookie(ctx context.Context, s *Session, r Role) (string, er
 	}
 	d, headers, e := c.call(ctx, "Star Rail badge login", "POST", badge+"/common/badge/v1/login/account", nil, body, h)
 	if e != nil {
+		if recordAuthorizationRejected(e) {
+			e = errors.Join(e, c.rejectRecordCookie(cookie))
+		}
 		return "", e
 	}
 	if e = validateIdentity(d, r); e != nil {

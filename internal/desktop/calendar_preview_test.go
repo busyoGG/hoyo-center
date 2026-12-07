@@ -55,6 +55,9 @@ func TestCalendarCardsPreview(t *testing.T) {
 		gachaArt.images[e.Icon] = img
 	}
 	gachaArt.Unlock()
+	for i := range rewards {
+		rewards[i].Quantity = "120"
+	}
 	now := time.Date(2026, 12, 6, 20, 0, 0, 0, time.FixedZone("CST", 8*3600))
 	items := []account.CalendarItem{
 		{Kind: "banner", Title: "角色活动祈愿 · 演示", Detail: "查看本期角色与活动时间", Start: now.Add(-7 * 24 * time.Hour).Unix(), End: now.Add(8 * 24 * time.Hour).Unix(), Entities: chars},

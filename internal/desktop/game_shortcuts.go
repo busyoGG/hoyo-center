@@ -1,8 +1,12 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/ui"
+)
 
-// Keep secondary game actions together without competing with the launch row.
+// Keep core actions on one row; information and photo entries share a second
+// row instead of making an isolated fifth action wrap below the others.
 func (a *App) renderGameShortcuts(c *ui.Context, code string) {
 	ui.Row(c.Key("game-shortcuts/" + code)).FillWidth().Wrap().Gap(10).AlignItems(ui.Stretch).Children(func() {
 		if s := launchUIs[a]; s != nil {
@@ -16,16 +20,30 @@ func (a *App) renderGameShortcuts(c *ui.Context, code string) {
 			}
 		}
 		a.renderStatsEntry(c, code)
-		if accountSupported(code) {
-			if ui.Button(c, "卡池 · 活动 · 战绩 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
-				a.openChronicle(code)
-			}
-		}
 		if s := launchUIs[a]; s != nil {
 			if ui.Button(c, "着色器预热 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Disabled(a.shaderPrecompileBlocked(code)).Clicked() {
 				a.shaderGame = code
 				s.playtimeGame = ""
 			}
+		}
+	})
+	ui.Row(c.Key("game-information/" + code)).FillWidth().Wrap().Gap(10).AlignItems(ui.Stretch).Children(func() {
+		if account.Game(code).Calendar || len(account.BattleModes(account.Game(code).Biz)) > 0 {
+			label := "卡池 · 活动 · 战绩 ›"
+			if !account.Game(code).Calendar {
+				label = "战绩 · 配队 ›"
+			}
+			if ui.Button(c, label).Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+				a.openChronicle(code)
+			}
+		}
+		if accountSupported(code) && !account.Game(code).Calendar {
+			if ui.Button(c, "账号功能说明 ›").Height(44).Grow(1).MinWidth(180).Clicked() {
+				a.openAccount(code)
+			}
+		}
+		if ui.Button(c, "游戏截图 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+			a.openScreenshots(code)
 		}
 	})
 	if a.shaderPrecompileBlocked(code) {

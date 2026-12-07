@@ -307,7 +307,7 @@ func TestPackCreationRoundTripAndCancellation(t *testing.T) {
 }
 func TestOfficialMetadataSnapshot(t *testing.T) {
 	e := setup(t)
-	fixture := "../../hoyo-center-core/tests/fixtures/hyg-cn-1.0.0"
+	fixture := "testdata/hyg-cn-1.0.0"
 	var build, branches map[string]any
 	must(t, readJSON(filepath.Join(fixture, "build.json"), &build))
 	must(t, readJSON(filepath.Join(fixture, "branches.json"), &branches))

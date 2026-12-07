@@ -31,8 +31,13 @@ type App struct {
 	OnSelect       func(string)
 	OnReady        func()
 
+	verificationActive                      bool
+	accountSync                             map[string]*accountAutoSync
+	reminders                               *reminderUI
 	shaderPages                             map[string]*shaderPage
 	shaderGame                              string
+	screenshotGame                          string
+	screenshots                             map[string]*screenshotUI
 	pages                                   map[string]*page
 	theme                                   appearance
 	tray                                    *mygo.Tray
@@ -78,6 +83,9 @@ func (a *App) Update(fn func()) {
 	})
 }
 func (a *App) SelectGame(code string) {
+	if a.reminders != nil {
+		a.reminders.show = false
+	}
 	if a.game(code) == nil {
 		return
 	}
@@ -87,6 +95,7 @@ func (a *App) SelectGame(code string) {
 	}
 	a.closePlaytime()
 	a.shaderGame = ""
+	a.screenshotGame = ""
 	a.SelectedCode = code
 	a.page(code)
 	if a.OnSelect != nil {

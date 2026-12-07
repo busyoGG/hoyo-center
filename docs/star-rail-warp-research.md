@@ -133,3 +133,89 @@ Hoyo Center：请求路径与 MHYWarp 对齐，明确发送 `auth_appid` 与 `re
 - https://api-takumi-static.mihoyo.com/content_v2_user/app/706fd13a87294881/getContentList
 - https://zenless.hoyoverse.com/zh-cn/
 - https://github.com/busyoGG/FetchData/tree/main/data/gacha/hsr （国服卡池日期；版本区间在下一版本开始前截止，最新版本不越过已公布结束时间）
+
+
+## 官方统计前端整链复核（不依赖 UIGF）
+
+用户明确要求研究应用自身的跃迁统计同步，不把导入文件当作解决办法。
+
+- 重新下载官方 gacha-records/index.html、index.f7b21773.js 与 452.6fa4fcce.js。当前统计模块请求 /index、/brief、/pool_stat、/five_star_list；五星后续请求仅传 gacha_type、version_id、max_id，未发现点击记录后另取日期的逻辑。
+- 官方 FiveStarRecordItem 接收 gachaType、uuid、gachaCount、gotItem、isUp、item，渲染物品、UP、抽数与进度条，不接收或渲染抽卡日期；没有把 ID 解码为时间的代码。官方版本分组属于卡池汇总 PoolStatCard，不是五星明细按时间分组。
+- 用现有授权对限定角色池做一次只读复核：pool_stat 卡片字段为 gacha_id/pool_name/total_count/up_count/up_item/version；five_star_list 两页共 12 条节点，字段为 gacha_count/got_item/id/is_up/item/uuid。两页显式时间字段、记录版本字段、gacha_id 关联字段均为 0。日志只输出字段名/数量，不输出 UID、Cookie、抽卡正文。
+- 结论只覆盖本次核实的统计网页与接口：当前链没有可直接接入的出货时间来源，重新同步不能补时间；不能扩张为所有官方服务都不可能提供日期。
+- 精确日期与五星记录版本归属的自动获取仍未完成。不按角色名、UP 名单、汇总数量或分页游标猜测，不声称修好。本次没有修改程序、启动游戏、重放已过期 authkey 或绕过验证。
+
+
+## 现有授权能否换取有效逐抽凭证：新增公开实现核对
+
+范围：国服星铁，复用系统钥匙环现有授权，不启动游戏，不使用导入文件，不建立游戏登录会话。
+
+- 重新核对 UIGF 文档：国服 SToken -> binding/api/genAuthKey，要求的 LK2/client_type=5 组合在此前矩阵已经测过（申请成功、逐抽服务 -100）。因此本轮不再提交同样的失败账号请求。
+- 当前 genshin.py 的 fetch_authkey 已限定 Region.OVERSEAS；其 cookie_token_v2 -> genAuthKeyByCookieToken 指向 api-account-os.hoyoverse.com。它不是国服现有授权的已验证替代路线，不能把国际服实现拿来宣称国服已打通，也不向该入口发送国服凭证。
+- xinghan-gacha-plugin PR #4 同样记录社区生成密钥被星铁逐抽服务拒绝，改为游戏记录 URL。它仅为独立现象佐证，不证明服务拒绝的具体根因。
+- 另有 SToken -> GameToken 文档，但 GameToken 不等于逐抽 authkey；未发现可信、已验证、无需建立游戏会话即可从 GameToken 换到星铁逐抽凭证的实现。未将该线索包装成已经可用，未请求 GameToken 或重放游戏登录协议。
+- 结论：目前没有找到能用本机现有国服授权、且不启动游戏的有效逐抽凭证获取路径。不是证明理论上不可能；现有统计授权可用，与逐抽密钥可用是两个不同判据。
+- 本轮仅下载公开源码/文档，未再申请已知无效密钥，未发新的账号请求、未改程序。浏览器 CDP 搜索入口不可用；GitHub API 与 raw 源码部分可访问，个别请求连接失败，不声称穷尽全部网络方案。
+
+公开实现：
+- https://github.com/thesadru/genshin.py/blob/master/genshin/client/components/gacha.py （fetch_authkey 区域限制）
+- https://github.com/thesadru/genshin.py/blob/master/genshin/client/routes.py （GEN_AUTHKEY_URL）
+- https://github.com/UIGF-org/mihoyo-api-collect/blob/main/hoyolab/user/token.md
+- https://github.com/xialuo0511/xinghan-gacha-plugin/pull/4
+
+
+## ID 时间范围：独立公开对照与未解决边界
+
+本轮仅查公开资料和代码，不请求账号接口，不启动游戏，不恢复暂停的账号概览验收目标。
+
+发现独立来源 reliquary-archiver PR #198（截至本轮页面仍为 OPEN；不是官方协议规范），固定检查提交 0835b2dfa85a3d28e95526a686d693cd98ddfb1b：
+
+- src/warps/mod.rs 说明游戏逐抽 19 位 ID 的前缀为所在 UTC 小时起点加 600 秒，后接序列及 UID 后两位。因此首 10 位直转时间会出现 HH:10:00，不是实际出货时刻。
+- src/warps/api.rs 的公开单元样例同时给出 ID 1777245000000166586、服务器时间 2026-04-26 18:27:09，按该样例美服 UTC-5 转换为 23:27:09 UTC。ID 前缀为 23:10:00 UTC，相差 1029 秒（17 分 9 秒）；若按作者模型，候选小时为 [23:00:00, 次日 00:00:00)。此处仅使用公开样例，不是本机账号数据，也未调用游戏逐抽服务验证其真实性。
+- 这支持“ID 不是精确抽卡时间”的判断，但单个公开测试样例不足以证明该公式适用于全部历史、全部服务器，尤其不能直接证明本项目国服统计 five_star_list 的另一套 ID 也具有同样保证。
+- xhh-TL 模块 2.1.4 同时存在“小时级误差”“10 分钟批次对齐”“通常差几十秒”等不同表述，未附独立成对数据来约束误差上限。其同物品+时间桶兜底匹配也不能作为严格身份关联依据：同一时间段可能抽到重复物品。
+- 若将来在统计 ID 上取得可靠验证，应保留时间区间及来源，不写入真实 time 字段；只有整个区间完全落在一个已知版本窗口内时，才有讨论标注“推定版本”的基础。跨版本边界、规则不符或区间上限不确定时保持版本未确认。
+- 当前结论：找到游戏逐抽 ID 的小时范围线索和一个独立公开对照，但没有取得本机国服“统计 ID—真实逐抽时间”的可靠对照，尚不满足自动版本归属标准。未修改正式解析、界面或安装程序，也未伪造逐抽记录。
+
+来源：
+- https://github.com/IceDynamix/reliquary-archiver/pull/198
+- https://github.com/IceDynamix/reliquary-archiver/blob/0835b2dfa85a3d28e95526a686d693cd98ddfb1b/src/warps/mod.rs
+- https://github.com/IceDynamix/reliquary-archiver/blob/0835b2dfa85a3d28e95526a686d693cd98ddfb1b/src/warps/api.rs
+- https://github.com/cchanlan/xhh-TL-modules （sr_gacha 2.1.4 发布源码，仅阅读参考，未引入代码）
+
+
+### 成对样本专项续查：仍缺统计 ID 的独立证据
+
+仅查公开资料，未请求账号接口、未读取个人新记录，也未推进暂停的账号概览目标。
+
+- 检查 xhh-TL-modules 公开 tests/ 下的 sr-gacha-auth.test.mjs：内容针对换票、失败处理及身份验证，未提供 five_star_list 统计节点与同一笔 getGachaLog 时间的成对样本；不能把授权测试通过当成 ID 时间规则验证通过。
+- 检查 miao-plugin PR #1337 的正文、公开讨论与补丁：该实现明确区分免链接五星统计和需游戏链接的完整逐抽，讨论也提醒统计接口没有四星。未找到用于验证统计 ID 时间误差或跨版本归属的独立成对样本。移植代码与上游注释不能算第二份独立数据证据。
+- GitHub 公开检索 five_star_list + timestamp、GachaType_AvatarUp 没有命中；较宽泛的“星铁+时间戳”结果多数与抽卡无关。这只代表本次检索未找到，不证明公开网络不存在样本。grep.app 返回非 JSON 页面，部分网络请求失败，没有把这些失败算作无结果。
+- 目前最弱假设仍是：游戏逐抽 ID 的小时规则也适用于国服统计 ID，并具有明确误差上限。缺少对照时，无法用再多纯格式检查证明该假设，不为排查而重复请求本机账号或扩大收集他人的账号数据。
+- 本轮停止同类关键词探测；正式版继续保留“版本未确认”，不接入未经证实的推算时间/版本。继续推进需新增独立证据，而不是重复已有搜索或接口请求。
+
+
+### 提交历史溯源：ID 推算并非后续实测补出的正式时间
+
+专项追溯 xhh-TL 从原始 apps/srGachaLog.js 到模块发布的公开提交；本轮只下载公开源码和提交页，没有账号请求。
+
+- 首次实现 a90c2b9b90a2acace172eb8cedeb2e4100a484f3 已包含 idToTime：直接将 ID 前十位转成时间，注释原文为“卡池批次时间，不是精确抽卡时刻，误差在小时级”。README 同时明确只有五星与垫抽，没有完整逐抽。公开补丁没有附上统计节点与真实逐抽时间成对样本。
+- 后续 b25a033896afda1fcc7e0a0a430b4ae49cf35d2b 增加“物品+10分钟桶”兜底是为修复 Excel 伪 ID 合并重复，不是新取得官方 time 字段，也没有提供统计时间的误差上限验证。不能据此把十分钟当成已证明的误差范围。
+- ffc53c159e1249a5b388afc33504c258b1093622 修正了占位记录污染统计时间范围：当前垫抽占位的时间来自写入时刻，必须排除。进一步说明第三方图表上的日期可能混合真实时间、ID 推算和占位生成时间，不能用截图“看起来有日期”反证其读到了官方精确时间。
+- 当前模块保留首次实现的小时误差注释；未发现从官方新接口获得时间的演进。以上结论仅覆盖检查过的公开提交，不推断作者没有私下对照，也不证明规则错误。
+- 现阶段证据可支持“第三方可显示推算时间”，不能支持“我们已经取得官方真实时间或可靠版本”。不修改正式版的 time/版本归属，不写假逐抽记录。
+
+可复核提交：
+- https://github.com/cchanlan/xhh-TL/commit/a90c2b9b90a2acace172eb8cedeb2e4100a484f3
+- https://github.com/cchanlan/xhh-TL/commit/b25a033896afda1fcc7e0a0a430b4ae49cf35d2b
+- https://github.com/cchanlan/xhh-TL/commit/ffc53c159e1249a5b388afc33504c258b1093622
+
+
+## 用户确认采用估算后的展示实现
+
+用户明确接受将 ID 规则用于约略时间和推定版本后，增加独立的展示派生字段 estimated_time / estimated_version / estimated_time_source；不写入或覆盖官方 time，不改五星出货抽数，不造三星/四星逐抽。
+
+- 只处理国服、19 位十进制且前缀符合 HH:10 水位的已拥有物品记录，拒绝未来时间和开服前时间。不适用的 ID 保留未确认。
+- 时间显示“约 YYYY-MM-DD HH 时 · ID 推算”，有真实时间时不生成估算。版本区块单独标注含推定记录，并显示估算不确定性。
+- 用候选小时前后各一小时作为 UI 安全留白，仅在整个窗口位于已知同一版本时分组；这不是已证明的最大误差，不承诺推定版本准确。靠近版本边界仍未确认。
+- 直接由已有快照计算，因此现有记录无需重新请求账号接口即可显示。账号原快照不变；定向检查覆盖真实时间优先、边界、不适用 ID、来源不被修改及深浅窄窗预览。

@@ -21,6 +21,9 @@ import (
 // Chronicle is a display-only, typed snapshot. Raw authenticated responses are
 // never persisted. Availability and missing data are not inferred as zero scores.
 type CalendarItem struct {
+	RewardTotal    *int64
+	RewardObtained *int64
+
 	ID         string
 	Kind       string
 	Title      string
@@ -35,6 +38,7 @@ type CalendarItem struct {
 // CalendarEntity preserves official character, equipment and reward artwork.
 type CalendarEntity struct {
 	Name, Icon, Kind, Rarity string
+	Quantity                 string
 }
 type BattleMember struct {
 	ID, Name, Icon string
@@ -54,6 +58,10 @@ type BattleSeason struct {
 	Stages                     []BattleStage
 }
 type Chronicle struct {
+	Notes      []NoteEntry
+	Overview   []ProfileStat
+	Characters []CharacterItem
+
 	Version            int
 	CalendarArtVersion int
 	AccountID          string
@@ -76,16 +84,27 @@ func BattleModes(biz string) []BattleMode {
 		return []BattleMode{{"spiralAbyss", "深境螺旋", true}, {"role_combat", "幻想真境剧诗", false}, {"hard_challenge", "幽境危战", false}}
 	case "hkrpg_cn":
 		return []BattleMode{{"challenge", "忘却之庭 · 混沌回忆", true}, {"challenge_story", "虚构叙事", true}, {"challenge_boss", "末日幻影", true}, {"challenge_peak", "异相仲裁", false}}
+	case "bh3_cn":
+		return []BattleMode{{"newAbyssReport", "超弦空间", false}, {"latestOldAbyssReport", "量子奇点／迪拉克之海", false}, {"battleFieldReport", "记忆战场", false}, {"godWar", "往世乐土", false}}
 	case "nap_cn":
 		return []BattleMode{{"hadal_info_v2", "式舆防卫战", true}, {"hadal_mem_detail_v2", "危局强袭战", true}}
 	}
 	return nil
 }
 func knownChronicle(biz, section string) bool {
-	if len(BattleModes(biz)) == 0 {
+	if !SupportedGameBiz(biz) {
 		return false
 	}
+	if biz == "hyg_cn" {
+		return profileSection(section)
+	}
 	if section == "calendar" {
+		return Game(biz).Calendar
+	}
+	if section == "notes" {
+		return Game(biz).Notes
+	}
+	if profileSection(section) {
 		return true
 	}
 	for _, m := range BattleModes(biz) {
@@ -96,7 +115,7 @@ func knownChronicle(biz, section string) bool {
 	return false
 }
 func (c *Client) chronicleCookie(ctx context.Context, web *Credential, s *Session, r Role) (string, string, error) {
-	if !validRole(r) || len(BattleModes(r.GameBiz)) == 0 {
+	if !validRole(r) || !SupportedGameBiz(r.GameBiz) {
 		return "", "", ErrRoleMismatch
 	}
 	if r.GameBiz == "nap_cn" && web != nil {
@@ -140,7 +159,21 @@ func (c *Client) recordQuery(ctx context.Context, cookie string, r Role, endpoin
 	if host == "" {
 		host = "https://api-takumi-record.mihoyo.com"
 	}
-	base := map[string]string{"hk4e_cn": "/game_record/app/genshin/api/", "hkrpg_cn": "/game_record/app/hkrpg/api/", "nap_cn": "/event/game_record_zzz/api/zzz/"}[r.GameBiz]
+	if c.recordHost == "" {
+		if r.GameBiz == "bh3_cn" {
+			host = "https://act-api-takumi.mihoyo.com"
+		}
+		if r.GameBiz == "hyg_cn" {
+			host = "https://api-takumi.mihoyo.com"
+		}
+	}
+	base := map[string]string{"hk4e_cn": "/game_record/app/genshin/api/", "hkrpg_cn": "/game_record/app/hkrpg/api/", "nap_cn": "/event/game_record_zzz/api/zzz/", "bh3_cn": "/game_record/appv2/honkai3rd/api/", "hyg_cn": "/event/game_record_hyg/api/hyg/"}[r.GameBiz]
+	if base == "" {
+		return nil, ErrRoleMismatch
+	}
+	if r.GameBiz == "hyg_cn" {
+		uid = true
+	}
 	q := url.Values{}
 	body := []byte(nil)
 	if p == nil {
@@ -164,19 +197,33 @@ func (c *Client) recordQuery(ctx context.Context, cookie string, r Role, endpoin
 	if e != nil {
 		return nil, e
 	}
-	d, _, e := c.call(ctx, "米游社 "+endpoint, method, host+base+endpoint, q, body, h)
+	path := host + base + endpoint
+	scope := verificationScope{service: host + base, cookie: cookie, biz: r.GameBiz, region: r.Region, uid: r.GameUID}
+	if proof, ok := ctx.Value(verificationContextKey{}).(verificationProof); ok && proof.request != nil && time.Now().Before(proof.expires) && proof.request.scope == scope {
+		if proof.shared || (proof.request.path == path && proof.request.query == q.Encode() && proof.request.body == string(body)) {
+			h.Set("x-rpc-challenge", proof.challenge)
+		}
+	}
+	d, headers, code, e := c.request(ctx, "米游社 "+endpoint, method, path, q, body, h)
 	if e != nil {
 		return nil, e
 	}
-	if role := object(d["role"]); role != nil {
-		if v := first(role, "role_id"); v != "" && v != r.GameUID {
-			return nil, ErrRoleMismatch
+	if code != 0 {
+		api := &APIError{Operation: "米游社 " + endpoint, Code: code}
+		if recordAuthorizationRejected(api) {
+			if err := c.rejectRecordCookie(cookie); err != nil {
+				return nil, errors.Join(api, err)
+			}
 		}
-		if v := first(role, "server"); v != "" && v != r.Region {
-			return nil, ErrRoleMismatch
+		if code == 1034 || code == 10035 {
+			return nil, &VerificationRequired{APIError: api, cookie: cookie, path: path, query: q.Encode(), body: string(body), trace: headers.Get("x-trace-id"), game: map[string]string{"hk4e_cn": "2", "hkrpg_cn": "6", "nap_cn": "8", "bh3_cn": "1", "hyg_cn": "10"}[r.GameBiz], scope: scope}
 		}
+		return nil, api
 	}
-	if e = validateIdentity(d, r); e != nil {
+	if d == nil {
+		return nil, ErrInvalidResponse
+	}
+	if e = validateChronicleIdentity(d, r); e != nil {
 		return nil, e
 	}
 	return d, nil
@@ -190,6 +237,33 @@ func (c *Client) FetchChronicle(ctx context.Context, web *Credential, s *Session
 		return nil, e
 	}
 	out := &Chronicle{Version: 1, AccountID: aid, Role: r, Section: section, Previous: previous, Updated: time.Now().Unix()}
+	if r.GameBiz == "bh3_cn" {
+		return c.fetchHonkaiChronicle(ctx, cookie, r, out)
+	}
+	if profileSection(section) {
+		if previous {
+			return nil, ErrInvalidResponse
+		}
+		if e = c.fetchProfile(ctx, cookie, r, out); e != nil {
+			return nil, e
+		}
+		return out, nil
+	}
+	if section == "notes" {
+		endpoint := "note"
+		if r.GameBiz == "hk4e_cn" {
+			endpoint = "dailyNote"
+		}
+		d, err := c.recordQuery(ctx, cookie, r, endpoint, "GET", nil, false)
+		if err != nil {
+			return nil, err
+		}
+		out.Notes, err = parseNotes(r.GameBiz, d)
+		if err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
 	if section == "calendar" {
 		endpoint := map[string]string{"hk4e_cn": "act_calendar", "hkrpg_cn": "get_act_calender", "nap_cn": "activity_calendar"}[r.GameBiz]
 		method := "GET"
@@ -210,7 +284,7 @@ func (c *Client) FetchChronicle(ctx context.Context, web *Credential, s *Session
 			}
 		}
 		out.Items, e = parseCalendar(r.GameBiz, d)
-		out.CalendarArtVersion = 1
+		out.CalendarArtVersion = 2
 		if e != nil {
 			return nil, e
 		}
@@ -386,6 +460,12 @@ func parseCalendar(biz string, d Object) ([]CalendarItem, error) {
 				item.Start = unixField(ti["start_ts"])
 				item.End = unixField(ti["end_ts"])
 			}
+			if n, ok := exactAmount(m["monochrome_cnt"]); ok && biz == "nap_cn" {
+				item.RewardTotal = &n
+			}
+			if n, ok := exactAmount(m["monochrome_got_cnt"]); ok && biz == "nap_cn" {
+				item.RewardObtained = &n
+			}
 			for _, f := range []string{"avatars", "weapon", "avatar_list", "equip_list", "weapon_list", "reward_list", "special_reward"} {
 				entries := rows(m, f)
 				if f == "special_reward" {
@@ -420,7 +500,7 @@ func parseCalendar(biz string, d Object) ([]CalendarItem, error) {
 								continue
 							}
 						}
-						item.Entities = append(item.Entities, CalendarEntity{Name: label, Icon: safeOfficialLink(first(v, "icon", "icon_url", "item_avatar_icon_path", "item_url", "image")), Kind: kind, Rarity: first(v, "rarity", "rank")})
+						item.Entities = append(item.Entities, CalendarEntity{Name: label, Icon: safeOfficialLink(first(v, "icon", "icon_url", "item_avatar_icon_path", "item_url", "image")), Kind: kind, Rarity: first(v, "rarity", "rank"), Quantity: rewardQuantity(v)})
 						if f != "reward_list" && f != "special_reward" {
 							item.Featured = append(item.Featured, label)
 						}

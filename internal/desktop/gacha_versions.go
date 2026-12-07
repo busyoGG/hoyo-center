@@ -110,6 +110,12 @@ func starVersionGroups(rows, cards []account.Object, regions ...string) []gachaV
 			if v := account.StarRailWishVersion(regions[0], row); v != "" {
 				return v + ".0"
 			}
+
+			if accountText(row["time"]) == "—" && accountText(row["estimated_time_source"]) == "statistics-id" {
+				if v := accountText(row["estimated_version"]); v != "—" && v != "" {
+					return v + ".0"
+				}
+			}
 		}
 		return ""
 	})

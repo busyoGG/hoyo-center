@@ -72,8 +72,7 @@ func (a *App) enableShader(code string) {
 		p.confirmEnable = false
 		return
 	}
-	if p.archive == "" || p.probe == "" {
-		p.message = "请先选择对应归档与预热工具，以核对当前身份"
+	if !a.restoreShaderInputs(code) {
 		p.confirmEnable = false
 		return
 	}

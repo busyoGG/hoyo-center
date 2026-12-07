@@ -82,6 +82,14 @@ func (a *App) renderAccountGenshin(c *ui.Context, g *accountGameUI, snap *accoun
 		if len(selected.Records) > 0 {
 			progress = append(progress, strconv.Itoa(stat.current))
 		}
+		pity := 90
+		if g.pool == "302" {
+			pity = 80
+		}
+		if g.pool == "100" {
+			pity = 0
+		}
+		renderGachaLuck(c, gachaLuckFromRecords(stat.fiveRows, "count", pity, true), "五星")
 		gachaCurrentProgress(c, progress, "按本机已保存记录统计")
 		gachaCountLegend(c, "出五星抽数")
 		ui.Text(c, "五星记录").FontSize(17).Bold()

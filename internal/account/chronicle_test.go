@@ -123,7 +123,7 @@ func TestChronicleFetchOfficialReadAndGate(t *testing.T) {
 			snap, e := c.FetchChronicle(context.Background(), nil, testSession(), testRole(biz), "calendar", false)
 			noError(t, e)
 			require(t, snap.AccountID == "123" && snap.Role.GameBiz == biz, "snapshot scope")
-			require(t, snap.CalendarArtVersion == 1, "calendar artwork schema missing")
+			require(t, snap.CalendarArtVersion == 2, "calendar artwork schema missing")
 			gated = true
 			before := requests
 			_, e = c.FetchChronicle(context.Background(), nil, testSession(), testRole(biz), "calendar", false)

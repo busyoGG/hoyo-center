@@ -1,1 +1,10 @@
-Migration build note: root vendor/ currently contains legacy Rust GPUI sources, not Go vendor modules. Until legacy sources are archived, run go commands with GOFLAGS=-mod=mod (command scoped) or go build/test -mod=mod. Do NOT write global go env or run go mod vendor (would overwrite legacy). Main migration build scripts use -mod=mod. MyGo pinned pseudo version confirmed download successful. Files internal/desktop/FEATURE_CONTRACT.md contain integration hooks. Main owns root main.go and internal/desktop/features.go; other workers must not overwrite.
+# Build dependencies
+
+The application builds with Go/MyGo. The old Rust/GPUI workspace, manifests and
+vendor tree have been removed. Normal go test ./... and go build now work without
+a vendor-mode workaround; build scripts may keep -mod=mod explicitly.
+
+Keep local MyGo sources, origin and licenses under third_party/mygo: the module
+replacement is required for application rendering fixes. Updater fixture inputs
+live under internal/updater/testdata/hyg-cn-1.0.0. Historical migration reports
+may refer to the removed Rust implementation; those are not current build steps.

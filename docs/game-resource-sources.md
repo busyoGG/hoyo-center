@@ -113,3 +113,12 @@
 - 明确当前待验证而非成立的假设：“发现客户端货币/背包 getter，就存在无需游戏会话可访问的余额数据源”。本轮没有支持该假设的证据；继续搜索同类名字不能解决数据来源缺口。
 - 证据：sr-hcoin-reference-audit.json、sr-hcoin-ref-disassembly.json、sr-hcoin-descriptor-decoded.json、sr-inventory-descriptor-decoded.json、sr-balance-descriptor-candidates.json，均在 ~/.cache/hoyo_center/state/resource-research/；只包含本地代码字符串、偏移和反汇编，不含账号凭据或余额。
 - 没有新增余额支持、没有改生产逻辑或界面。原神当前余额、星铁星琼／票券及绝区零丁尼仍未实现。
+
+## 材料库存补充研究
+
+后续按用户要求继续核实：星铁已确认信用点之外11种材料的显式库存字段；原神available_material本轮可非空，但仍未证明可直接恢复摩拉或完整库存。详见 [当前余额与材料库存补充核实](resource-inventory-research.md)。账号资源入口保持隐藏。
+
+
+## 交付范围调整：仅绝区零
+
+按用户最新要求，仅绝区零详情页开放账号资源卡片：菲林、复色菲林、加密母带、原装母带、邦布券。复用现有官方只读查询与账号/角色隔离缓存，支持手动刷新；获取时间不等于服务器库存同步时间，缺失字段显示“未返回”，不伪装为零。丁尼、材料库存不放占位项。原神、星铁及其他游戏资源卡片继续隐藏，原有底层代码与缓存不删除；不换算抽数，不把历史收入当余额。

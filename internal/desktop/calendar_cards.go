@@ -90,20 +90,44 @@ func (a *App) calendarCard(c *ui.Context, item account.CalendarItem, now time.Ti
 					entities = append(entities, account.CalendarEntity{Name: name})
 				}
 			}
+			if item.Kind == "event" || item.Kind == "challenge" {
+				ui.Text(c, "活动奖励").FontSize(12).Bold()
+				hasReward := false
+				for _, entity := range entities {
+					if entity.Kind == "奖励" {
+						hasReward = true
+					}
+				}
+				if item.RewardTotal != nil {
+					label := fmt.Sprintf("活动奖励总量 %d", *item.RewardTotal)
+					if item.RewardObtained != nil {
+						label += fmt.Sprintf(" · 已获取 %d", *item.RewardObtained)
+					}
+					ui.Text(c, label).FontSize(13).Bold().TextColor(timing.color).Wrap()
+				} else if !hasReward {
+					ui.Text(c, "官方日历未提供奖励清单，可查看官方详情。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+				}
+				if hasReward {
+					ui.Text(c, "以官方公布的奖励为准").FontSize(10).TextColor(c.Theme().TextMuted)
+				}
+			}
 			if len(entities) > 0 {
 				ui.Row(c).FillWidth().Wrap().Gap(9).Children(func() {
 					for _, entity := range entities {
-						ui.Row(c).Gap(9).Padding(7, 10).Radius(12).Background(timing.color.Alpha(.055)).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Gap(10).Padding(10, 12).Radius(14).Background(c.Theme().Background.Alpha(.45)).Border(1, c.Theme().TextMuted.Alpha(.10)).AlignItems(ui.Center).Children(func() {
 							if img := a.gachaIcon(entity.Icon); img != nil {
 								ui.Image(c, img).Size(48, 48).Radius(10).Fit(ui.Contain)
 							} else {
 								ui.Box(c).Size(48, 48).Radius(10).Background(timing.color.Alpha(.10)).Center().Children(func() { ui.Text(c, "◇").FontSize(22).TextColor(timing.color) })
 							}
 							ui.Column(c).Gap(4).MaxWidth(190).Children(func() {
-								if entity.Kind != "" {
+								if entity.Kind != "" && entity.Kind != "奖励" {
 									ui.Text(c, entity.Kind).FontSize(10).TextColor(c.Theme().TextMuted)
 								}
 								ui.Text(c, entity.Name).FontSize(12).Bold().Wrap()
+								if entity.Kind == "奖励" && entity.Quantity != "" {
+									ui.Text(c, "× "+entity.Quantity).FontSize(12).Bold().TextColor(timing.color).Padding(3, 7).Radius(7).Background(timing.color.Alpha(.10))
+								}
 							})
 						})
 					}

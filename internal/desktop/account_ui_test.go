@@ -232,8 +232,8 @@ func TestAccountStatsFollowCurrentGameWithoutCrossGameTabs(t *testing.T) {
 				t.Fatalf("%s leaked or lost %s", code, title.text)
 			}
 		}
-		if code == "hyg" && s.tab != "" {
-			t.Fatal("unsupported game retained another game stats")
+		if code == "hyg" && s.tab != "hyg" {
+			t.Fatal("new game did not switch to its own account features")
 		}
 	}
 }

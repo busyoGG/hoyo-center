@@ -239,6 +239,11 @@ func (v *Vault) forget(service string) error {
 			return ErrKeyring
 		}
 	}
+	if service == AppKeyring && v.store != nil {
+		if err := v.store.Delete(recordKeyring, KeyringAccount); err != nil && !errors.Is(err, ErrNotFound) {
+			return ErrKeyring
+		}
+	}
 	if v.store == nil || v.store.Delete(service, KeyringAccount) != nil {
 		return ErrKeyring
 	}

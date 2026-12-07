@@ -15,6 +15,9 @@ type chronicleClient interface {
 	FetchChronicle(context.Context, *account.Credential, *account.Session, account.Role, string, bool) (*account.Chronicle, error)
 }
 type chronicleUI struct {
+	verification        *account.VerificationRequired
+	verificationKey     string
+	verificationBusy    bool
 	identity, tab, mode string
 	previous            bool
 	action              accountAction
@@ -73,10 +76,14 @@ func (a *App) selectChronicleRole(code string) {
 		v.mode = mode
 	}
 	if v.tab == "" {
-		v.tab = "banner"
+		if account.Game(code).Calendar {
+			v.tab = "banner"
+		} else {
+			v.tab = "battle"
+		}
 	}
 	if v.mode == "" {
-		biz := map[string]string{"hk4e": "hk4e_cn", "hkrpg": "hkrpg_cn", "nap": "nap_cn"}[code]
+		biz := account.Game(code).Biz
 		m := account.BattleModes(biz)
 		if len(m) > 0 {
 			v.mode = m[0].Key
@@ -98,7 +105,7 @@ func (a *App) selectChronicleRole(code string) {
 	if e == nil {
 		v.cache[key] = snap
 		// Refresh old artwork-free snapshots once, retaining cached content.
-		if snap.Section == "calendar" && snap.CalendarArtVersion < 1 {
+		if snap.Section == "calendar" && snap.CalendarArtVersion < 2 && a.accountSync[code] == nil {
 			a.refreshChronicle(code)
 		}
 	} else if !errors.Is(e, account.ErrNotFound) {
@@ -112,7 +119,13 @@ func (a *App) openChronicle(code string) {
 	s.chronicle = true
 	a.selectChronicleRole(code)
 }
-func (a *App) refreshChronicle(code string) {
+func (a *App) refreshChronicle(code string) { a.refreshChronicleWithContext(code, a.accountContext()) }
+func (a *App) refreshChronicleWithContext(code string, parent context.Context) {
+	a.selectChronicleRole(code)
+	v := &a.accountState().game(code).chronicle
+	a.refreshChronicleSection(code, v.section(), v.previous && v.tab == "battle", parent)
+}
+func (a *App) refreshChronicleSection(code, section string, previous bool, parent context.Context) {
 	a.selectChronicleRole(code)
 	s := a.accountState()
 	g := s.game(code)
@@ -122,10 +135,10 @@ func (a *App) refreshChronicle(code string) {
 	if !ok || !available || v.identity == "" || s.authBlocked() || v.action.busy {
 		return
 	}
-	key, identity, section, previous := v.key(), v.identity, v.section(), v.previous && v.tab == "battle"
+	key, identity := fmt.Sprintf("%s/%t", section, previous), v.identity
 	web, session, aid := s.web, s.session, chronicleAccountID(s, code)
 	store := a.chronicleStore()
-	ctx, gen := v.action.begin(a.accountContext())
+	ctx, gen := v.action.begin(parent)
 	v.messages[key] = "正在读取米游社官方数据…"
 	go func() {
 		snap, e := client.FetchChronicle(ctx, web, session, r, section, previous)
@@ -151,11 +164,16 @@ func (a *App) acceptChronicle(code string, r account.Role, aid, identity, key st
 		return
 	}
 	v.action.stop()
+	defer a.continueAccountSync(code)
 	current, valid := g.role()
 	if !valid || v.identity != identity || chronicleAccountID(s, code) != aid || current.GameUID != r.GameUID || current.Region != r.Region || current.GameBiz != r.GameBiz {
 		return
 	}
+	v.verificationBusy = false
+	v.verification = nil
+	v.verificationKey = key
 	if e != nil {
+		errors.As(e, &v.verification)
 		v.messages[key] = chronicleError(e) + " 已有缓存保留，未自动重试。"
 		return
 	}
@@ -174,7 +192,9 @@ func chronicleError(err error) string {
 	var e *account.APIError
 	if errors.As(err, &e) {
 		switch e.Code {
-		case 1034, 10035, 10041, 5003:
+		case 1034, 10035:
+			return "官方要求安全验证，可点击「完成官方验证」手动验证后重试。"
+		case 10041, 5003:
 			return "官方要求安全验证，请先到米游社 App 完成验证，再手动刷新。"
 		case 10102:
 			return "战绩未公开或尚未解锁；请在米游社检查该角色的战绩设置。"
@@ -189,9 +209,16 @@ func (a *App) renderChronicle(c *ui.Context, code string) {
 	g := s.game(code)
 	a.selectChronicleRole(code)
 	v := &g.chronicle
-	ui.Text(c, "卡池 · 活动 · 战绩").FontSize(23).Bold()
+	title := "卡池 · 活动 · 战绩"
+	if !account.Game(code).Calendar {
+		title = "战绩 · 配队"
+	}
+	ui.Text(c, title).FontSize(23).Bold()
 	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
 		for _, tab := range []struct{ key, label string }{{"banner", "卡池"}, {"event", "活动"}, {"battle", "周期战斗"}} {
+			if tab.key != "battle" && !account.Game(code).Calendar {
+				continue
+			}
 			button := ui.Button(c, tab.label).Padding(9, 18).Radius(12)
 			if v.tab == tab.key {
 				button.Background(c.Theme().Accent.Alpha(.14)).TextColor(c.Theme().Accent)
@@ -231,7 +258,7 @@ func (a *App) renderChronicle(c *ui.Context, code string) {
 		ui.Text(c, g.message).FontSize(12).TextColor(c.Theme().TextMuted)
 	}
 	if v.tab == "battle" {
-		modes := account.BattleModes(map[string]string{"hk4e": "hk4e_cn", "hkrpg": "hkrpg_cn", "nap": "nap_cn"}[code])
+		modes := account.BattleModes(account.Game(code).Biz)
 		names := []string{}
 		selected := ""
 		pair := false
@@ -270,11 +297,14 @@ func (a *App) renderChronicle(c *ui.Context, code string) {
 		})
 	}
 	if v.identity == "" {
-		ui.Text(c, "请先登录并读取对应游戏角色；原神、星铁需已有 App 授权。此页仅查询，不会签到或领奖。").FontSize(13).Wrap()
+		ui.Text(c, "请先登录并读取对应游戏角色；除绝区零网页登录外，需已有 App 授权。此页仅查询，不会签到或领奖。").FontSize(13).Wrap()
 		return
 	}
 	key := v.key()
 	snap := v.cache[key]
+	if v.verification != nil && v.verificationKey == key {
+		a.renderVerificationButton(c, code, false)
+	}
 	if msg := v.messages[key]; msg != "" {
 		ui.Text(c, msg).FontSize(12).Wrap().TextColor(c.Theme().TextMuted)
 	}
@@ -318,7 +348,14 @@ func eventDates(item account.CalendarItem) string {
 }
 func (a *App) renderCalendarItems(c *ui.Context, v *chronicleUI, snap *account.Chronicle) {
 	ui.Row(c).FillWidth().Wrap().Gap(7).Children(func() {
-		for _, label := range []string{"全部", "进行中", "即将开始", "已结束"} {
+		filters := []string{"全部", "进行中", "即将开始", "已结束"}
+		if v.tab == "banner" {
+			filters = []string{"全部", "进行中", "已结束"}
+			if v.filter == "即将开始" {
+				v.filter = "全部"
+			}
+		}
+		for _, label := range filters {
 			b := ui.Button(c, label).FontSize(12).Padding(5, 12).Radius(10)
 			if v.filter == label || v.filter == "" && label == "全部" {
 				b.TextColor(c.Theme().Accent)
@@ -334,13 +371,23 @@ func (a *App) renderCalendarItems(c *ui.Context, v *chronicleUI, snap *account.C
 		if (v.tab == "banner") != (item.Kind == "banner") {
 			continue
 		}
+		// Keep upcoming events, but never advertise a banner before its opening time.
+		if item.Kind == "banner" && item.Start > now {
+			continue
+		}
 		if v.filter != "" && v.filter != "全部" && eventWindow(item, now) != v.filter {
 			continue
 		}
 		items = append(items, item)
 	}
 	c.After(time.Minute)
-	ui.Text(c, "按结束时间从近到远 · 红色 ≤24小时 · 橙色 ≤3天 · 青色 >3天 · 紫色未开始").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+	legend := "按结束时间从近到远 · 红色 ≤24小时 · 橙色 ≤3天 · 青色 >3天"
+	if v.tab != "banner" {
+		legend += " · 紫色未开始"
+	} else {
+		legend += " · 未开启卡池不显示"
+	}
+	ui.Text(c, legend).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
 	items = calendarByEnd(items)
 	if len(items) == 0 {
 		ui.Text(c, "官方当前未返回符合筛选条件的内容。").FontSize(13).TextColor(c.Theme().TextMuted)
@@ -433,7 +480,7 @@ func (a *App) renderBattleSeasons(c *ui.Context, v *chronicleUI, snap *account.C
 										detail = append(detail, fmt.Sprintf("Lv.%d", member.Level))
 									}
 									if member.Rank != "" {
-										kind := map[string]string{"hk4e_cn": "命之座", "hkrpg_cn": "星魂", "nap_cn": "影画"}[snap.Role.GameBiz]
+										kind := map[string]string{"hk4e_cn": "命之座", "hkrpg_cn": "星魂", "nap_cn": "影画", "bh3_cn": "星级"}[snap.Role.GameBiz]
 										detail = append(detail, kind+" "+member.Rank)
 									}
 									if len(detail) > 0 {

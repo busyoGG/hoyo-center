@@ -169,12 +169,12 @@ go vet -mod=mod ./...
 
 下载与预下载缓存默认统一存放在 `~/.cache/hoyo_center/`：`chunks/<游戏>/<版本>/<区服>/` 保存分片与资源包，`update-temp/` 和 `full/` 保存下载暂存。首次安装的事务暂存目录仍留在目标磁盘，避免跨盘发布；安装恢复记录不会作为缓存清理。可通过 `config.json` 的 `cacheDir` 指定其他缓存根目录；已有显式 `spoolDir`、`tempUpdateDir`、`fullDir` 配置仍受支持。
 
-`games.json`、`config.json`、游戏目录、缓存、安装恢复记录和日志均不纳入 Git。迁移后的构建与运行只使用 Go，不执行旧 Rust 或 Python 后端；尚保留的 Rust 源码用于迁移对照。既有缓存与旧安装恢复记录的兼容支持仍保留。
+`games.json`、`config.json`、游戏目录、缓存、安装恢复记录和日志均不纳入 Git。当前构建与运行只使用 Go，旧 Rust／GPUI 后端及其工作区已移除；独立研究工具不参与应用构建。既有缓存与旧安装恢复记录的兼容支持仍保留。
 
-官方元数据快照保存在 `hoyo-center-core/tests/fixtures/hyg-cn-1.0.0/`，不含游戏资源分片。旧 HoyoDown 后端的 MIT 许可声明保存在 `licenses/HoyoDown-MIT.txt`；`docs/maestro-archive/` 仅是历史归档，不是当前运行或构建指南。
+官方元数据快照保存在 `internal/updater/testdata/hyg-cn-1.0.0/`，不含游戏资源分片。旧 HoyoDown 后端的 MIT 许可声明保存在 `licenses/HoyoDown-MIT.txt`；`docs/maestro-archive/` 仅是历史归档，不是当前运行或构建指南。
 
 ## 开源协议
 
 本项目原创代码采用 [MIT License](LICENSE)，版权署名为 `Copyright (c) 2026 busyoGG`。允许使用、修改、分发及商用，分发时须保留版权声明和许可文本，软件按原样提供，不作担保。
 
-第三方代码保留各自的许可证与版权声明：`vendor/gpui` 使用 [Apache-2.0](vendor/gpui/LICENSE-APACHE)，旧 HoyoDown 衍生代码的原始 MIT 声明见 [licenses/HoyoDown-MIT.txt](licenses/HoyoDown-MIT.txt)。游戏图标、横幅、应用图标及官方元数据不因本项目采用 MIT 而被重新授权，相关权利归各自权利人所有。
+第三方代码保留各自的许可证与版权声明：本地 MyGo 源码及来源说明见 third_party/mygo，HoyoDown 衍生代码的原始 MIT 声明见 licenses/HoyoDown-MIT.txt。游戏图标、横幅、应用图标及官方元数据不因本项目采用 MIT 而被重新授权，相关权利归各自权利人所有。

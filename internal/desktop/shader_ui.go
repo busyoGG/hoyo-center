@@ -13,17 +13,18 @@ import (
 )
 
 type shaderPage struct {
-	archive, probe string
-	message        string
-	progress       shader.Progress
-	busy, picking  bool
-	confirmEnable  bool
-	confirmProfile string
-	cancel         context.CancelFunc
-	result         shader.Result
-	lastOptions    shader.Options
-	published      []shader.Result
-	scroll         ui.ScrollState
+	archive, probe  string
+	message         string
+	progress        shader.Progress
+	busy, picking   bool
+	confirmEnable   bool
+	confirmProfile  string
+	cancel          context.CancelFunc
+	result          shader.Result
+	lastOptions     shader.Options
+	published       []shader.Result
+	catalogueLoaded bool
+	scroll          ui.ScrollState
 }
 
 func (a *App) shaderState(code string) *shaderPage {
@@ -148,6 +149,7 @@ func (a *App) refreshShaderLibraries(code string) {
 		return
 	}
 
+	p.catalogueLoaded = true
 	p.busy = true
 	a.tasks.Add(1)
 	go func() {
@@ -173,10 +175,10 @@ func (a *App) checkShader(code string) {
 	options.Game = code
 	options.Archive = p.archive
 	options.Probe = p.probe
-	if options.Archive == "" || options.Probe == "" {
-		p.message = "请先选择对应归档与预热工具，以核对当前身份"
+	if !a.restoreShaderInputs(code) {
 		return
 	}
+	options.Archive, options.Probe = p.archive, p.probe
 	state := launchUIs[a]
 	if state == nil {
 		p.message = "无法读取当前启动方案"
@@ -222,6 +224,9 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 		return false
 	}
 	p := a.shaderState(code)
+	if a.running && !p.catalogueLoaded {
+		a.refreshShaderLibraries(code)
+	}
 	ui.Column(c).Fill().Padding(24).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			if ui.Button(c, "‹ 返回游戏详情").Radius(14).Clicked() {
@@ -303,7 +308,10 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 						if ui.Button(c, label).Disabled(p.busy || p.picking).Clicked() {
 							p.confirmEnable = false
 							p.result = row
-							p.message = "已选历史任务 · 尚未检查当前兼容性，未启用"
+							p.archive, p.probe = "", ""
+							if a.restoreShaderInputs(code) {
+								p.message = "已选历史任务 · 已恢复归档与预热工具，尚未检查当前兼容性，未启用"
+							}
 						}
 					}
 					if p.result.Directory != "" {

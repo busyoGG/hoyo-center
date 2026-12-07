@@ -73,6 +73,8 @@ type accountAuthUI struct {
 	message           string
 }
 type accountGameUI struct {
+	profile   profileUI
+	notes     noteUI
 	chronicle chronicleUI
 
 	resources resourceUI
@@ -89,6 +91,7 @@ type accountGameUI struct {
 }
 type accountUIState struct {
 	chronicle bool
+	profile   bool
 
 	initialized, loading, show bool
 	manageAuth                 bool
@@ -106,7 +109,8 @@ type accountUIState struct {
 }
 
 func newAccountUI() *accountUIState {
-	return &accountUIState{tab: "nap", games: map[string]*accountGameUI{}, vault: account.NewVault(), client: account.NewClient(), store: account.NewSnapshotStore(accountStateDir())}
+	vault := account.NewVault()
+	return &accountUIState{tab: "nap", games: map[string]*accountGameUI{}, vault: vault, client: account.NewClientWithVault(vault), store: account.NewSnapshotStore(accountStateDir())}
 }
 func accountStateDir() string { return apppaths.State() }
 func (a *App) accountState() *accountUIState {
@@ -155,7 +159,7 @@ func (a *App) restoreAccount() {
 				s.message = accountError(err)
 				return
 			}
-			a.clearAccountGames("nap", "hkrpg", "hk4e")
+			a.clearAccountGames("nap", "hkrpg", "hk4e", "bh3", "hyg")
 			s.web = web
 			s.session = session
 			s.message = "凭据只保存在系统密钥环；不读取浏览器 Cookie，不启动游戏。"
@@ -175,9 +179,14 @@ func (a *App) restoreAccount() {
 // openAccount is a routing-only entry point: it never stops updater/launch work.
 // Main's page router can call closeAccount when opening the playtime page.
 func (a *App) openAccount(code string) {
+	if a.reminders != nil {
+		a.reminders.show = false
+	}
+	a.screenshotGame = ""
 	s := a.accountState()
 	s.show = true
 	s.chronicle = false
+	s.profile = false
 	s.tab = ""
 	if accountSupported(code) {
 		s.tab = code
@@ -188,7 +197,7 @@ func (a *App) openAccount(code string) {
 	}
 }
 func (a *App) closeAccount()            { a.accountState().show = false }
-func accountSupported(code string) bool { return code == "nap" || code == "hkrpg" || code == "hk4e" }
+func accountSupported(code string) bool { return account.Game(code).Overview }
 func (s *accountUIState) accountID() string {
 	if s.web != nil {
 		return s.web.AccountID()
@@ -393,7 +402,7 @@ func (a *App) acceptAccountQR(app bool, generation uint64, web *account.Credenti
 				if s.web == nil {
 					a.loadAccountRoles("nap")
 				}
-				a.clearAccountGames("hkrpg", "hk4e")
+				a.clearAccountGames("hkrpg", "hk4e", "bh3", "hyg")
 				a.loadAccountRoles("hkrpg")
 			} else {
 				s.web = web
@@ -406,9 +415,17 @@ func (a *App) acceptAccountQR(app bool, generation uint64, web *account.Credenti
 }
 func (a *App) clearAccountGames(codes ...string) {
 	s := a.accountState()
+	if client, ok := s.client.(interface{ ClearRecordSessions() }); ok {
+		client.ClearRecordSessions()
+	}
 	for _, code := range codes {
+		if v := a.accountSync[code]; v != nil {
+			v.verified, v.verifiedIdentity = nil, ""
+		}
 		g := s.game(code)
 		a.resetResources(code)
+		a.resetNotes(code)
+		a.resetProfile(code)
 		a.resetChronicle(code)
 		g.action.stop()
 		g.roles = nil
@@ -452,7 +469,7 @@ func (a *App) forgetAccount(app bool) {
 				if s.web == nil {
 					a.clearAccountGames("nap")
 				}
-				a.clearAccountGames("hkrpg", "hk4e")
+				a.clearAccountGames("hkrpg", "hk4e", "bh3", "hyg")
 			} else {
 				s.web = nil
 				a.clearAccountGames("nap")
@@ -477,7 +494,7 @@ func (a *App) loadAccountRoles(code string) {
 	if code == "nap" && web == nil && session == nil || code != "nap" && session == nil {
 		return
 	}
-	// AppRoles is one request for both games; apply its result to both independent
+	// AppRoles is one request for the App-authorized games; apply to independent
 	// selectors but never overwrite a game currently syncing another selected role.
 	ctx, generation := g.action.begin(a.accountContext())
 	g.message = "正在获取国服角色…"
@@ -500,7 +517,7 @@ func (a *App) loadAccountRoles(code string) {
 			}
 			codes := []string{code}
 			if code != "nap" {
-				codes = []string{"hk4e", "hkrpg"}
+				codes = []string{"hk4e", "hkrpg", "bh3", "hyg"}
 			}
 			for _, target := range codes {
 				dst := s.game(target)
@@ -517,11 +534,12 @@ func (a *App) loadAccountRoles(code string) {
 					dst.message = "已授权，但未返回该游戏的国服角色。扫码成功不代表统计可用。"
 				}
 			}
+			a.continueVisitedAccountSync()
 		})
 	}()
 }
 func filterAccountRoles(roles []account.Role, code string) []account.Role {
-	biz := map[string]string{"nap": "nap_cn", "hk4e": "hk4e_cn", "hkrpg": "hkrpg_cn"}[code]
+	biz := account.Game(code).Biz
 	out := []account.Role{}
 	for _, r := range roles {
 		if r.GameBiz == biz {
@@ -551,6 +569,9 @@ func accountSnapshotGame(code string) string {
 	return "star-rail"
 }
 func (a *App) loadAccountSnapshot(code string) {
+	if !account.Game(code).Gacha {
+		return
+	}
 	s := a.accountState()
 	g := s.game(code)
 	g.snapshot = nil
@@ -572,6 +593,7 @@ func (a *App) loadAccountSnapshot(code string) {
 				return
 			}
 			g.action.stop()
+			defer a.continueAccountSync(code)
 			if err == nil {
 				g.snapshot = snap
 				g.message = "已读取本机统计快照；点击同步更新官方数据。"
@@ -582,6 +604,9 @@ func (a *App) loadAccountSnapshot(code string) {
 	}()
 }
 func (a *App) syncAccountStats(code string) {
+	if !account.Game(code).Gacha {
+		return
+	}
 	s := a.accountState()
 	g := s.game(code)
 	if g.action.busy || s.authBlocked() {
@@ -623,6 +648,7 @@ func (a *App) syncAccountStats(code string) {
 				return
 			}
 			g.action.stop()
+			defer a.continueAccountSync(code)
 			if err != nil {
 				g.message = accountError(err) + " 原有快照未替换。"
 				return
@@ -686,7 +712,7 @@ func (a *App) renderAccountSidebar(c *ui.Context) {
 	}
 }
 func (a *App) renderStatsEntry(c *ui.Context, code string) {
-	if !accountSupported(code) {
+	if !account.Game(code).Gacha {
 		return
 	}
 	label := map[string]string{"nap": "调频统计", "hkrpg": "跃迁统计", "hk4e": "祈愿记录"}[code]
@@ -744,10 +770,16 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 					a.renderAccountAuth(c, true)
 				}
 				if s.tab != "" {
-					if s.chronicle {
+					if s.profile {
+						a.renderCharacters(c, s.tab)
+					} else if s.chronicle {
 						a.renderChronicle(c, s.tab)
 					} else {
-						a.renderAccountGame(c, s.tab)
+						if account.Game(s.tab).Gacha {
+							a.renderAccountGame(c, s.tab)
+						} else {
+							a.renderGameCapabilities(c, s.tab)
+						}
 					}
 				}
 				ui.Row(c).MarginTop(8).Children(func() {
@@ -756,7 +788,11 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 					}
 				})
 				if s.showDataNotes {
-					ui.Text(c, "不启动游戏、不读取浏览器 Cookie；凭据仅存系统密钥环。绝区零／星铁默认展示官方汇总与高稀有记录；绝区零的逐抽与 UIGF 在二级入口单独管理。原神保存接口可见逐抽，首次同步可能缺更早历史；首个五星间隔只表示已知抽数。原神 UP 按国服历史卡池时间与名单匹配（社区数据），未知不标；集录不判断定轨命中。分页结束不代表历史完整，当前抽数不等于官方保底。").FontSize(11).TextColor(c.Theme().TextMuted)
+					if s.profile {
+						ui.Text(c, "账号概览和角色装备来自米游社官方战绩，只读查询。数据是标有时间的快照，不代表游戏内实时状态；未返回字段显示暂不支持，验证受限时保留旧数据。命座/星魂/影画角标仅展示官方明确值，未知不显示为0。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+					} else {
+						ui.Text(c, "不启动游戏、不读取浏览器 Cookie；凭据仅存系统密钥环。绝区零／星铁默认展示官方汇总与高稀有记录；绝区零的逐抽与 UIGF 在二级入口单独管理。原神保存接口可见逐抽，首次同步可能缺更早历史；首个五星间隔只表示已知抽数。原神 UP 按国服历史卡池时间与名单匹配（社区数据），未知不标；集录不判断定轨命中。分页结束不代表历史完整，当前抽数不等于官方保底。").FontSize(11).TextColor(c.Theme().TextMuted)
+					}
 				}
 			})
 		})
@@ -770,7 +806,7 @@ func (a *App) renderAccountAuth(c *ui.Context, app bool) {
 	title := "米游社网页登录 · 绝区零官方调频"
 	if app {
 		signed = s.session != nil
-		title = "可选 App 授权 · 原神／星铁／绝区零逐抽"
+		title = "App 授权 · 五款游戏账号数据"
 	}
 	ui.Column(c).Key(fmt.Sprintf("account-auth-%t", app)).Gap(8).Padding(14).Radius(18).Background(c.Theme().Surface).Children(func() {
 		ui.Text(c, title).FontSize(17)
@@ -1016,7 +1052,7 @@ func (a *App) renderAccountStar(c *ui.Context, g *accountGameUI, snap *account.S
 	}
 	// index/brief field names can evolve; display only explicit official fields,
 	// never derive totals by expanding five-star intervals into fictional pulls.
-	gachaOverview(c, "累计跃迁", accountValue(snap.Index, "total_gacha_count", "total_gacha_num", "total_count", "total_gacha", "total_num"), "五星数量", accountValue(snap.Index, "total_five_star_count", "total_five_star_num", "five_star_count", "five_star_num"), "官方统计")
+	renderStarSummary(c, snap)
 	gachaPanel(c, func() {
 		gachaPanelTitle(c, "卡池统计", "选择卡池，查看高稀有度记录", "五星历史")
 		gachaPoolTabs(c, &g.pool, kinds, accountStarNames)
@@ -1053,9 +1089,18 @@ func (a *App) renderAccountStar(c *ui.Context, g *accountGameUI, snap *account.S
 				progress = append(progress, fmt.Sprint(n))
 			}
 		}
+		pity := 90
+		if g.pool == "GachaType_EquipmentUp" || g.pool == "GachaType_CollabEquipmentUp" {
+			pity = 80
+		}
+		if g.pool == "GachaType_Newbie" {
+			pity = 0
+		}
+		renderGachaLuck(c, gachaLuckFromRecords(pool.FiveStar, "gacha_count", pity, false), "五星")
 		gachaCurrentProgress(c, progress, "官方当前记录进度")
 		gachaCountLegend(c, "出五星抽数")
 		ui.Text(c, fmt.Sprintf("官方五星记录 · 本机保存 %d 条", len(pool.FiveStar))).FontSize(17).Bold()
+		ui.Text(c, "缺少真实时间时按记录 ID 推算约略小时与版本，仅供参考，可能存在小时级误差；临近版本切换保留未确认，真实时间优先。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
 		if len(pool.FiveStar) == 0 && len(cards) == 0 {
 			gachaEmpty(c, "暂无五星记录")
 		}
@@ -1066,6 +1111,12 @@ func (a *App) renderAccountStar(c *ui.Context, g *accountGameUI, snap *account.S
 		for _, group := range starVersionGroups(account.StarRailRecordsWithTimes(snap, pool), cards, snap.Role.Region) {
 			ui.Column(c).FillWidth().Gap(10).Children(func() {
 				gachaVersionHeading(c, "hkrpg", group.version)
+				for _, row := range group.rows {
+					if group.version != "" && accountText(row["time"]) == "—" && accountText(row["estimated_version"]) != "—" {
+						ui.Row(c).Children(func() { gachaBadge(c, "含推定版本记录 · ID 推算", c.Theme().Accent) })
+						break
+					}
+				}
 				for _, card := range group.cards {
 					ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 						ui.Text(c, accountValue(card, "pool_name", "name")).FontSize(14).Bold().Wrap()
@@ -1077,7 +1128,7 @@ func (a *App) renderAccountStar(c *ui.Context, g *accountGameUI, snap *account.S
 					})
 				}
 				if group.version == "" {
-					ui.Text(c, "这些记录暂无可核对的时间或版本。可导入含时间的 UIGF 逐抽记录，按抽卡 ID 与物品核对后补齐；不会根据角色或汇总猜测。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+					ui.Text(c, "这些记录缺少可确认的版本：ID 规则不适用、临近版本切换或版本日历未覆盖。推算不作为官方时间，不按角色或汇总强行归组。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
 				}
 				if len(group.rows) == 0 {
 					ui.Text(c, "该版本仅有卡池汇总，暂无能确认归属的五星明细。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()

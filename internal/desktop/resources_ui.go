@@ -125,6 +125,7 @@ func (a *App) acceptResources(code string, cred *account.Credential, r account.R
 		return
 	}
 	u.action.stop()
+	defer a.continueAccountSync(code)
 	if e != nil {
 		u.message = "刷新失败：" + accountError(e)
 		return
@@ -163,7 +164,7 @@ func resourceTimeLabel(u *resourceUI) string {
 	return label + " · 获取于 " + time.Unix(u.balance.Updated, 0).Local().Format("2006-01-02 15:04:05") + " · 非实时推送"
 }
 func (a *App) renderResources(c *ui.Context, code string) {
-	if !accountSupported(code) {
+	if code != "nap" {
 		return
 	}
 	s := a.accountState()
@@ -174,11 +175,6 @@ func (a *App) renderResources(c *ui.Context, code string) {
 			ui.Spacer(c)
 			ui.Text(c, "当前持有 · 不换算抽数").FontSize(12).TextColor(c.Theme().TextMuted)
 		})
-		if code != "nap" && code != "hkrpg" {
-			ui.Text(c, "余额数据源尚未接入").FontSize(14)
-			ui.Text(c, "未找到可用的当前余额接口；月度收入不能当作现有余额。").FontSize(12).TextColor(c.Theme().TextMuted)
-			return
-		}
 		a.selectResourceRole(code)
 		u := &g.resources
 		if s.loading {
@@ -221,23 +217,15 @@ func (a *App) renderResources(c *ui.Context, code string) {
 			}
 		})
 		ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-			definitions := account.ZZZResources()
-			if code == "hkrpg" {
-				definitions = account.StarRailResources()
-			}
-			for _, def := range definitions {
+			for _, def := range account.ZZZResources() {
 				ui.Column(c.Key(def.Key)).MinWidth(130).Grow(1).Gap(6).Padding(12, 14).Radius(14).Background(c.Theme().Background).Children(func() {
 					ui.Text(c, def.Name).FontSize(12).TextColor(c.Theme().TextMuted)
 					ui.Text(c, resourceAmount(u, def.Key)).FontSize(24).Bold()
 				})
 			}
 		})
-		ui.Text(c, resourceTimeLabel(u)).FontSize(12).TextColor(c.Theme().TextMuted)
-		source := "来源：米游社官方 · 丁尼：暂不支持（接口未返回）"
-		if code == "hkrpg" {
-			source = "来源：米游社官方养成工具 · 星琼、星轨通票、星轨专票：暂不支持"
-		}
-		ui.Text(c, source).FontSize(12).TextColor(c.Theme().TextMuted)
+		ui.Text(c, resourceTimeLabel(u)).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Text(c, "来源：米游社官方 · 仅显示接口支持的五类货币与票券").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
 		if u.message != "" {
 			ui.Text(c, u.message).FontSize(12)
 		}

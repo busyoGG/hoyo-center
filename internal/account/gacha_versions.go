@@ -3,6 +3,7 @@ package account
 import (
 	_ "embed"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,7 +59,7 @@ func StarRailWishVersion(region string, row Object) string {
 
 // StarRailRecordsWithTimes joins previously imported full pulls by immutable
 // draw ID AND item identity within the selected role and numeric pool. It does
-// not mutate the official statistical snapshot or infer times from draw IDs.
+// not mutate the official snapshot. ID estimates remain separate from real times.
 func StarRailRecordsWithTimes(snap *Snapshot, pool *StarPool) []Object {
 	numeric := map[string]string{"GachaType_AvatarUp": "11", "GachaType_EquipmentUp": "12", "GachaType_CollabAvatarUp": "21", "GachaType_CollabEquipmentUp": "22", "GachaType_Newbie": "2", "GachaType_Standard": "1"}[pool.Type]
 	draws := map[string]Object{}
@@ -85,7 +86,48 @@ func StarRailRecordsWithTimes(snap *Snapshot, pool *StarPool) []Object {
 			copy["time"] = draw["time"]
 			copy["time_source"] = "imported-draw"
 		}
+
+		if text(copy["time"]) == "" && itemID != "" {
+			label, version := StarRailIDEstimate(snap.Role.Region, text(row["id"]))
+			if label != "" {
+				copy["estimated_time"] = label
+				copy["estimated_version"] = version
+				copy["estimated_time_source"] = "statistics-id"
+			}
+		}
 		out = append(out, copy)
 	}
 	return out
+}
+
+// StarRailIDEstimate is an opt-in presentation heuristic, not an official time.
+// Only recognized hour-watermark IDs are used. A +/- one-hour safety margin
+// around the candidate hour keeps release-boundary estimates unassigned; this
+// margin is a UI policy, not a proven bound on the statistical service's error.
+func StarRailIDEstimate(region, id string) (label, version string) {
+	if region != "prod_gf_cn" && region != "prod_qd_cn" {
+		return "", ""
+	}
+	if len(id) != 19 || !digits.MatchString(id) {
+		return "", ""
+	}
+	sec, err := strconv.ParseInt(id[:10], 10, 64)
+	if err != nil || sec%3600 != 600 {
+		return "", ""
+	}
+	stamp := time.Unix(sec, 0).UTC().Truncate(time.Hour)
+	if stamp.Before(time.Date(2023, 4, 26, 0, 0, 0, 0, time.UTC)) || stamp.After(time.Now()) {
+		return "", ""
+	}
+	zone := time.FixedZone("CN", 8*3600)
+	label = "约 " + stamp.In(zone).Format("2006-01-02 15") + " 时"
+	from, until := stamp.Add(-time.Hour), stamp.Add(2*time.Hour)
+	for v, entry := range gachaVersionCatalog()["hkrpg"] {
+		start, e1 := time.ParseInLocation("2006-01-02 15:04:05", entry.From, zone)
+		end, e2 := time.ParseInLocation("2006-01-02 15:04:05", entry.Until, zone)
+		if e1 == nil && e2 == nil && !from.Before(start) && !until.After(end) {
+			return label, v
+		}
+	}
+	return label, ""
 }

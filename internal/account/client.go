@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,9 +26,13 @@ const (
 	starReferer  = "https://act.mihoyo.com/sr/event/gt-aio/gacha-records/index.html"
 )
 
-// Client is safe for concurrent use. No cookie jar, redirects, credential cache or
-// logging hooks are installed. The custom transport constructor is for offline tests.
+// Client is safe for concurrent use. It reuses scoped record sessions, but never
+// follows redirects or logs credentials. Tests use an isolated transport/store.
 type Client struct {
+	recordMu       sync.Mutex
+	recordSessions map[string]recordSession
+	recordVault    *Vault
+
 	recordHost string // empty uses the official CN battle chronicle host
 
 	http                                                                        *http.Client
@@ -380,7 +385,7 @@ func parseRoles(d Object, web bool) ([]Role, error) {
 				return nil, ErrRoleMismatch
 			}
 			r.GameBiz = "nap_cn"
-		} else if r.GameBiz != "hk4e_cn" && r.GameBiz != "hkrpg_cn" && r.GameBiz != "nap_cn" {
+		} else if !SupportedGameBiz(r.GameBiz) {
 			continue
 		}
 		if !validRole(r) {

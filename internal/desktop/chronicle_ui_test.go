@@ -56,7 +56,12 @@ func TestChronicleUIAndIsolation(t *testing.T) {
 	a, g := chronicleFixture(t)
 	view := func(c *ui.Context) {
 		a.colors(c)
-		ui.Column(c).Fill().Padding(20).Gap(12).Children(func() { a.renderChronicle(c, "nap") })
+		ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
+			if os.Getenv("HOYO_OPEN_BANNER_PREVIEW") != "" {
+				ui.Text(c, "演示数据 · 仅展示已开启卡池，非真实日历").FontSize(12)
+			}
+			a.renderChronicle(c, "nap")
+		})
 	}
 	tt := ui.NewTester(view, 1000, 1050)
 	for _, label := range []string{"卡池 · 活动 · 战绩", "第五防线 · 第一战", "艾莲", "妮可", "刷新官方数据"} {
@@ -73,12 +78,33 @@ func TestChronicleUIAndIsolation(t *testing.T) {
 	if tt.HasText("第五防线 · 第一战") {
 		t.Fatal("battle remains")
 	}
+	if out := os.Getenv("HOYO_OPEN_BANNER_PREVIEW"); out != "" {
+		f, err := os.Create(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = png.Encode(f, tt.Image())
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tt.HasText("即将开始") || tt.HasText("已公告 · 下一期演示调频") {
+		t.Fatal("unopened banner visible")
+	}
+	if e := tt.Click("活动"); e != nil {
+		t.Fatal(e)
+	}
+	if !tt.HasText("即将开始") {
+		t.Fatal("upcoming event filter lost")
+	}
 	if e := tt.Click("即将开始"); e != nil {
 		t.Fatal(e)
 	}
-	if tt.HasText("独家频段 · 演示限定调频") || !tt.HasText("已公告 · 下一期演示调频") {
-		t.Fatal("filter")
+	if tt.HasText("限时活动 · 演示委托") {
+		t.Fatal("event filter")
 	}
+
 	old := g.roles[0]
 	other := old
 	other.GameUID = "200000002"
@@ -98,7 +124,7 @@ func TestChronicleUIAndIsolation(t *testing.T) {
 		t.Fatal("logout retained view")
 	}
 	for _, e := range []error{&account.APIError{Code: 1034}, &account.APIError{Code: 10035}} {
-		if !strings.Contains(chronicleError(e), "米游社 App 完成验证") {
+		if !strings.Contains(chronicleError(e), "完成官方验证") {
 			t.Fatal("verification gate not actionable")
 		}
 	}

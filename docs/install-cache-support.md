@@ -12,7 +12,7 @@
 
 安装支持范围由 `hoyo-center-core/src/engine.rs` 管理，当前星布谷地支持 CN main 1.0.0，官方快照 package tandcWuNpH、build MGbZdCUERe2N。预览核对版本、构建和本体加四种语音分类；未来新版本或其他区服需接入相应清单依据，不会悄悄换装另一版本。
 
-官方元数据快照保存在 `hoyo-center-core/tests/fixtures/hyg-cn-1.0.0/`，不含游戏资源分片，分支密码已清空。下列统计来自迁移前的离线解析记录；保留快照用于核对，Rust 回归链路使用临时目录与本地 HTTP，不把旧 Go 测试视为当前执行结果：
+官方元数据快照保存在 `internal/updater/testdata/hyg-cn-1.0.0/`，不含游戏资源分片，分支密码已清空。下列统计来自迁移前的离线解析记录；当前 Go 更新器回归测试使用这些快照、临时目录与本地 HTTP，不访问真实游戏资源。旧 Rust 实现已移除：
 
 - 本体 2244 文件，中文 14、英文 15、日文 20、韩文 17，共 2310 文件。
 - 清单包含 PetitPlanet.exe、GameAssembly.dll、UnityPlayer.dll、PetitPlanet_Data/boot.config 与 globalgamemanagers，安装计划和执行阶段都检查这些关键路径。

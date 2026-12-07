@@ -120,8 +120,8 @@ func (a *App) gamePage(c *ui.Context, color func(uint32) ui.Color) {
 			title = g.Name
 		}
 		image := picture("games/" + code + "-banner.jpg")
-		ui.Superellipse(c.Key("banner"), 24).FillWidth().Height(318).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-			p.ClipPath(SuperellipsePath(r, 24), func() {
+		ui.Superellipse(c.Key("banner"), 24).Label("游戏横幅").Radius(24, 24, 0, 0).FillWidth().Height(318).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+			p.ClipPath(ui.RoundedSuperellipse(r, [4]float32{24, 24, 0, 0}).Path(), func() {
 				if image != nil {
 					p.Image(image, r, ui.Cover)
 				}

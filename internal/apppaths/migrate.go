@@ -15,6 +15,10 @@ func Prepare(legacy string) (string, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", err
 	}
+	// A completed migration makes the unified root authoritative.
+	if _, err := os.Stat(Path("storage-migrated.json")); err == nil {
+		return root, nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -64,10 +68,6 @@ func Prepare(legacy string) (string, error) {
 		}
 	} else if !os.IsNotExist(e) {
 		return "", e
-	}
-	// Once migrated, the unified root is authoritative.
-	if _, e := os.Stat(Path("storage-migrated.json")); e == nil {
-		return root, nil
 	}
 	games := filepath.Join(work, "games.json")
 	if s, ok := cfg["gamesFile"].(string); ok {

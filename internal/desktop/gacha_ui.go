@@ -272,6 +272,8 @@ func (a *App) gachaRecord(c *ui.Context, rec, item account.Object, key string, m
 					label += " · 逐抽记录核对"
 				}
 				ui.Text(c, label).FontSize(11).TextColor(c.Theme().TextMuted)
+			} else if estimate := accountText(rec["estimated_time"]); game == "hkrpg" && estimate != "—" {
+				ui.Text(c, estimate+" · ID 推算").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
 			}
 			ui.Box(c).FillWidth().Height(7).Radius(4).Background(tone.Alpha(.10)).Clip().Children(func() {
 				if known && count > 0 {
@@ -331,6 +333,20 @@ func (a *App) renderAccountZZZ(c *ui.Context, g *accountGameUI, snap *account.Sn
 				})
 			}
 		}
+		luckRows := []account.Object{}
+		for _, pool := range snap.Pools {
+			kind, _ := account.ZZZPoolType(pool["gacha_type"])
+			if kind != selected {
+				continue
+			}
+			for _, rec := range accountObjects(pool["cur_records"]) {
+				id := accountText(rec["item_id"])
+				if id != "0" && id != "—" {
+					luckRows = append(luckRows, rec)
+				}
+			}
+		}
+		renderGachaLuck(c, gachaLuckFromRecords(luckRows, "count", zzzScale(selected), false), "S 级")
 		gachaCurrentProgress(c, progress, "官方频道进度")
 		gachaCountLegend(c, "出 S 抽数")
 		count := 0
