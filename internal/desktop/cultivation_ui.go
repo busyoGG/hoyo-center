@@ -202,7 +202,12 @@ func (a *App) renderCultivationMaterials(c *ui.Context, materials []account.Cult
 	for _, m := range materials {
 		ui.Row(c.Key("cultivation-material/"+m.ID)).FillWidth().Gap(12).Padding(10, 12).Radius(14).Background(c.Theme().Background).AlignItems(ui.Center).Children(func() {
 			a.profileArtwork(c, m.Icon, m.Name, 34)
-			ui.Text(c, m.Name).FontSize(13).Wrap()
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Text(c, m.Name).FontSize(13).Wrap()
+				if featureButton(c, "材料 Wiki ›").FontSize(11).Clicked() {
+					a.openWiki(a.SelectedCode, m.Name)
+				}
+			})
 			ui.Spacer(c)
 			ui.Column(c).Gap(3).AlignItems(ui.End).Children(func() {
 				ui.Text(c, fmt.Sprintf("需求 %d", m.Required)).FontSize(14).Bold()

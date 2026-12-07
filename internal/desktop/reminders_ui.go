@@ -164,6 +164,7 @@ func reminderRemaining(end int64, now time.Time) string {
 	return fmt.Sprintf("剩余 %d 分钟", (d+59)/60)
 }
 func (a *App) openReminderCenter() {
+	a.wikiGame = ""
 	a.closePlaytime()
 	a.shaderGame = ""
 	a.screenshotGame = ""

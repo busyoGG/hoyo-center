@@ -34,6 +34,9 @@ func WireFeatures(a *App) {
 	}
 	a.AddSidebar = func(c *ui.Context) { a.renderBackupEntry(c); a.renderReminderEntry(c); a.renderAccountSidebar(c) }
 	a.RenderPage = func(c *ui.Context, code string) bool {
+		if a.renderWiki(c, code) {
+			return true
+		}
 		if a.renderBackup(c) {
 			return true
 		}

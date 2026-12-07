@@ -183,6 +183,7 @@ func (a *App) restoreAccount() {
 // openAccount is a routing-only entry point: it never stops updater/launch work.
 // Main's page router can call closeAccount when opening the playtime page.
 func (a *App) openAccount(code string) {
+	a.wikiGame = ""
 	if a.reminders != nil {
 		a.reminders.show = false
 	}

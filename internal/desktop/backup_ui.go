@@ -23,10 +23,16 @@ func (a *App) renderBackupEntry(c *ui.Context) {
 		if a.backupPage == nil {
 			a.backupPage = &backupUI{selected: map[string]bool{}}
 		}
+		a.wikiGame = ""
 		a.backupPage.show = true
 	}
 }
 func (a *App) backupBusyReason() string {
+	for _, v := range a.wikiPages {
+		if v.busy {
+			return "Wiki 正在读取，请等待完成后再恢复"
+		}
+	}
 	if a.broadcasts != nil && a.broadcasts.busy {
 		return "前瞻公告正在更新，请等待完成后再恢复"
 	}

@@ -52,6 +52,9 @@ func (a *App) renderGameShortcuts(c *ui.Context, code string) {
 				a.openIncome(code)
 			}
 		}
+		if featureButton(c, "游戏 Wiki ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+			a.openWiki(code, "")
+		}
 		if featureButton(c, "游戏截图 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
 			a.openScreenshots(code)
 		}

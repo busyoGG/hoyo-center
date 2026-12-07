@@ -8,6 +8,8 @@ import (
 // Functional symbols are vectors, not bundled game artwork. They remain legible offline.
 func featureKind(label string) string {
 	switch {
+	case strings.Contains(label, "Wiki") || strings.Contains(label, "词条") || strings.Contains(label, "百科"):
+		return "note"
 	case strings.Contains(label, "取消"):
 		return "refresh"
 	case strings.Contains(label, "定时") || strings.Contains(label, "提醒"):

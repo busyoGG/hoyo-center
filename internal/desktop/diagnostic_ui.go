@@ -20,6 +20,7 @@ type diagnosticUI struct {
 }
 
 func (a *App) openDiagnostic(code string) {
+	a.wikiGame = ""
 	a.diagnostic = &diagnosticUI{game: code, stage: "game"}
 	a.refreshDiagnostic()
 	// One page-scoped worker; no timer-triggered view rebuild if data is unchanged.

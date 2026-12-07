@@ -43,6 +43,7 @@ func (a *App) screenshotState(code string) *screenshotUI {
 	return a.screenshots[code]
 }
 func (a *App) openScreenshots(code string) {
+	a.wikiGame = ""
 	if a.reminders != nil {
 		a.reminders.show = false
 	}

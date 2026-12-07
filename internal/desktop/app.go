@@ -31,6 +31,8 @@ type App struct {
 	OnSelect       func(string)
 	OnReady        func()
 
+	wikiGame                                string
+	wikiPages                               map[string]*wikiView
 	backupPage                              *backupUI
 	maintenance                             bool
 	restartRequired                         bool
@@ -90,6 +92,7 @@ func (a *App) Update(fn func()) {
 	})
 }
 func (a *App) SelectGame(code string) {
+	a.wikiGame = ""
 	if a.reminders != nil {
 		a.reminders.show = false
 	}

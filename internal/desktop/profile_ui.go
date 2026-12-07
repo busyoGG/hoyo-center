@@ -379,6 +379,9 @@ func (a *App) renderCharacters(c *ui.Context, code string) {
 	})
 }
 func (a *App) renderCharacterDetail(c *ui.Context, code string, ch account.CharacterItem) {
+	if featureButton(c, "查看角色 Wiki ›").Clicked() {
+		a.openWiki(code, ch.Name)
+	}
 	if code == "hyg" {
 		a.renderResidentDetail(c, ch)
 		return
@@ -406,14 +409,14 @@ func (a *App) renderCharacterDetail(c *ui.Context, code string, ch account.Chara
 	if ch.Weapon == nil {
 		ui.Text(c, "未装备，或官方未提供"+characterWeaponLabel(code)+"信息。").FontSize(12).TextColor(c.Theme().TextMuted)
 	} else {
-		a.renderCharacterGear(c, *ch.Weapon, map[string]string{"hk4e": "精炼", "hkrpg": "叠影", "nap": "星级"}[code])
+		a.renderCharacterGear(c, code, *ch.Weapon, map[string]string{"hk4e": "精炼", "hkrpg": "叠影", "nap": "星级"}[code])
 	}
 	ui.Text(c, characterGearLabel(code)).FontSize(18).Bold()
 	if len(ch.Gear) == 0 {
 		ui.Text(c, "未装备，或官方未提供"+characterGearLabel(code)+"详情。").FontSize(12).TextColor(c.Theme().TextMuted)
 	}
 	for _, gear := range ch.Gear {
-		a.renderCharacterGear(c, gear, "")
+		a.renderCharacterGear(c, code, gear, "")
 	}
 	ui.Text(c, "技能").FontSize(18).Bold()
 	if len(ch.Skills) == 0 {
@@ -436,12 +439,15 @@ func renderProfilePairs(c *ui.Context, pairs []account.ProfileStat) {
 		}
 	})
 }
-func (a *App) renderCharacterGear(c *ui.Context, g account.CharacterGear, rankLabel string) {
+func (a *App) renderCharacterGear(c *ui.Context, code string, g account.CharacterGear, rankLabel string) {
 	ui.Column(c).FillWidth().Gap(10).Padding(15).Radius(16).Background(c.Theme().Surface).Children(func() {
 		ui.Row(c).FillWidth().Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 			a.profileArtwork(c, g.Icon, g.Name, 54)
 			ui.Column(c).Grow(1).MinWidth(100).Gap(5).Children(func() {
 				ui.Text(c, g.Name).FontSize(15).Bold().Wrap()
+				if featureButton(c, "查阅 Wiki ›").FontSize(11).Clicked() {
+					a.openWiki(code, g.Name)
+				}
 				parts := []string{"Lv. " + profileValue(g.Level)}
 				if g.Rank != "" && rankLabel != "" {
 					parts = append(parts, rankLabel+" "+g.Rank)

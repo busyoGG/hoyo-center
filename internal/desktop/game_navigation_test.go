@@ -7,7 +7,7 @@ import (
 )
 
 func TestGameSwitchReturnsToDetails(t *testing.T) {
-	for _, page := range []string{"account", "playtime", "shader"} {
+	for _, page := range []string{"account", "playtime", "shader", "wiki"} {
 		t.Run(page, func(t *testing.T) {
 			a, s := launchFixture(t)
 			a.Games = []updater.Game{{Code: "hk4e", Name: "原神"}, {Code: "hkrpg", Name: "星穹铁道"}}
@@ -19,6 +19,8 @@ func TestGameSwitchReturnsToDetails(t *testing.T) {
 			task.busy = true
 			a.page("hk4e").Busy = true
 			switch page {
+			case "wiki":
+				a.openWiki("hk4e", "")
 			case "account":
 				account.show = true
 			case "playtime":
@@ -30,7 +32,7 @@ func TestGameSwitchReturnsToDetails(t *testing.T) {
 			if err := tt.Click("选择星穹铁道"); err != nil {
 				t.Fatal(err)
 			}
-			if a.SelectedCode != "hkrpg" || account.show || s.playtimeGame != "" || a.shaderGame != "" {
+			if a.SelectedCode != "hkrpg" || account.show || s.playtimeGame != "" || a.shaderGame != "" || a.wikiGame != "" {
 				t.Fatal("subpage carried across games")
 			}
 			if !tt.HasText("游戏更新") || !tt.HasText("版本预下载") {
