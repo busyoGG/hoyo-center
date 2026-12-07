@@ -23,7 +23,7 @@ func TestCharacterRankLayout(t *testing.T) {
 		if name.Y+name.H > level.Y || level.Y+level.H > badge.Y || badge.X != name.X || name.X != level.X {
 			t.Fatal("name, level and rank must form a right-hand column in that order", badge, name, level)
 		}
-		icon, ok := tt.Find(firstRune(s.game(code).profile.cache["characters"].Characters[0].Name))
+		icon, ok := tt.Find(s.game(code).profile.cache["characters"].Characters[0].Name + " · 图片")
 		if !ok || icon.X >= name.X {
 			t.Fatal("portrait must be left of character text", icon, name)
 		}

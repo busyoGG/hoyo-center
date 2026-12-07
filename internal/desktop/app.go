@@ -31,8 +31,15 @@ type App struct {
 	OnSelect       func(string)
 	OnReady        func()
 
+	backupPage                              *backupUI
+	maintenance                             bool
+	restartRequired                         bool
+	MaintenanceLease                        *apppaths.ProcessLease
+	diagnostic                              *diagnosticUI
 	verificationActive                      bool
 	accountSync                             map[string]*accountAutoSync
+	detailRefresh                           *detailRefreshUI
+	broadcasts                              *broadcastUI
 	reminders                               *reminderUI
 	shaderPages                             map[string]*shaderPage
 	shaderGame                              string
@@ -94,6 +101,10 @@ func (a *App) SelectGame(code string) {
 		s.show = false
 	}
 	a.closePlaytime()
+	if a.backupPage != nil && !a.backupPage.busy {
+		a.backupPage.show = false
+	}
+	a.diagnostic = nil
 	a.shaderGame = ""
 	a.screenshotGame = ""
 	a.SelectedCode = code
@@ -195,6 +206,9 @@ func (a *App) Run() error {
 	return err
 }
 func (a *App) hasTasks() bool {
+	if a.backupPage != nil && a.backupPage.busy {
+		return true
+	}
 	for _, p := range a.shaderPages {
 		if p.busy || p.picking {
 			return true

@@ -20,6 +20,7 @@ type Settings struct {
 	Banners    bool
 	Challenges bool
 	Notes      bool
+	Broadcasts bool
 	LeadHours  int
 	Quiet      bool
 	QuietStart int
@@ -28,7 +29,7 @@ type Settings struct {
 }
 
 func Defaults() Settings {
-	return Settings{Events: true, Banners: true, Challenges: true, Notes: true, LeadHours: 24, Quiet: true, QuietStart: 22, QuietEnd: 8, Sent: map[string]int64{}}
+	return Settings{Events: true, Banners: true, Challenges: true, Notes: true, Broadcasts: true, LeadHours: 24, Quiet: true, QuietStart: 22, QuietEnd: 8, Sent: map[string]int64{}}
 }
 func Load(path string) (Settings, error) {
 	s := Defaults()
@@ -93,6 +94,8 @@ func (s Settings) InQuiet(now time.Time) bool {
 }
 func (s Settings) Enabled(kind string) bool {
 	switch kind {
+	case "broadcast":
+		return s.Broadcasts
 	case "banner":
 		return s.Banners
 	case "event":
@@ -176,7 +179,7 @@ func (s Settings) Due(it Item, now time.Time) bool {
 		return false
 	}
 	lead := int64(s.LeadHours) * 3600
-	if it.Kind == "note" {
+	if it.Kind == "note" || it.Kind == "broadcast" {
 		lead = 15 * 60
 	}
 	if it.End-now.Unix() > lead {

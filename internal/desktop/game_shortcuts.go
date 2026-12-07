@@ -15,13 +15,13 @@ func (a *App) renderGameShortcuts(c *ui.Context, code string) {
 			if p.err != "" {
 				total = "统计不可用"
 			}
-			if ui.Button(c, "游玩记录 · "+total+" ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+			if featureButton(c, "游玩记录 · "+total+" ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
 				a.openPlaytime(code)
 			}
 		}
 		a.renderStatsEntry(c, code)
 		if s := launchUIs[a]; s != nil {
-			if ui.Button(c, "着色器预热 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Disabled(a.shaderPrecompileBlocked(code)).Clicked() {
+			if featureButton(c, "着色器预热 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Disabled(a.shaderPrecompileBlocked(code)).Clicked() {
 				a.shaderGame = code
 				s.playtimeGame = ""
 			}
@@ -33,16 +33,26 @@ func (a *App) renderGameShortcuts(c *ui.Context, code string) {
 			if !account.Game(code).Calendar {
 				label = "战绩 · 配队 ›"
 			}
-			if ui.Button(c, label).Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+			if featureButton(c, label).Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
 				a.openChronicle(code)
 			}
 		}
 		if accountSupported(code) && !account.Game(code).Calendar {
-			if ui.Button(c, "账号功能说明 ›").Height(44).Grow(1).MinWidth(180).Clicked() {
+			if featureButton(c, "账号功能说明 ›").Height(44).Grow(1).MinWidth(180).Clicked() {
 				a.openAccount(code)
 			}
 		}
-		if ui.Button(c, "游戏截图 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+		if account.CultivationSupported(account.Game(code).Biz) {
+			if featureButton(c, "养成计划 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+				a.openCultivation(code, "")
+			}
+		}
+		if incomeSupported(code) {
+			if featureButton(c, account.IncomeTitle(code)+" ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+				a.openIncome(code)
+			}
+		}
+		if featureButton(c, "游戏截图 ›").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
 			a.openScreenshots(code)
 		}
 	})

@@ -22,7 +22,7 @@ func gachaGold(c *ui.Context) ui.Color {
 func gachaOverviewMetric(c *ui.Context, label, value, hint string, tone ui.Color) {
 	ui.Column(c).Grow(1).Basis(0).MinWidth(160).Gap(8).Padding(16, 18).Radius(20).Background(c.Theme().Surface).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(5, 5).Radius(3).Background(tone)
+			featureIcon(c, featureKind(label), 18, tone)
 			ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
 		})
 		ui.Text(c, value).FontSize(30).Bold().TextColor(tone)
@@ -34,6 +34,7 @@ func gachaPanel(c *ui.Context, children func()) {
 }
 func gachaPanelTitle(c *ui.Context, title, subtitle, badge string) {
 	ui.Row(c).FillWidth().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
+		featureBadge(c, title, 34)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Text(c, title).FontSize(18).Bold()
 			ui.Text(c, subtitle).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()

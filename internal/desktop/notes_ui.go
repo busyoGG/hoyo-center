@@ -90,6 +90,7 @@ func (a *App) acceptNotes(code, identity, aid string, r account.Role, gen uint64
 	v.verification = nil
 	if err != nil {
 		errors.As(err, &v.verification)
+		a.detailRefreshResult(code, "notes", err)
 		v.message = noteError(err) + " 已有便笺缓存保留；不会自动重试。"
 		return
 	}
@@ -113,11 +114,12 @@ func (a *App) renderNotes(c *ui.Context, code string) {
 	v := &g.notes
 	ui.Column(c).FillWidth().Gap(16).Padding(20, 22).Radius(20).Background(c.Theme().Surface).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
+			featureIcon(c, "note", 24, c.Theme().Accent)
 			ui.Column(c).Grow(1).Gap(4).Children(func() {
 				ui.Text(c, noteTitle(code)).FontSize(18).Bold()
 				ui.Text(c, "体力与日常进度").FontSize(11).TextColor(c.Theme().TextMuted)
 			})
-			if ui.Button(c, "刷新便笺").Padding(8, 14).Radius(12).Background(c.Theme().Accent.Alpha(.10)).TextColor(c.Theme().Accent).Disabled(v.identity == "" || v.action.busy || s.authBlocked()).Clicked() {
+			if featureButton(c, "刷新便笺").Padding(8, 14).Radius(12).Background(c.Theme().Accent.Alpha(.10)).TextColor(c.Theme().Accent).Disabled(v.identity == "" || v.action.busy || s.authBlocked()).Clicked() {
 				a.refreshNotes(code)
 			}
 		})
@@ -127,7 +129,7 @@ func (a *App) renderNotes(c *ui.Context, code string) {
 		}
 		if chronicleAccountID(s, code) == "" {
 			ui.Text(c, "登录米游社后，可查看体力、每日进度等官方便笺。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-			if ui.Button(c, "登录米游社").Clicked() {
+			if featureButton(c, "登录米游社").Clicked() {
 				a.openAccount(code)
 			}
 			return
@@ -135,19 +137,19 @@ func (a *App) renderNotes(c *ui.Context, code string) {
 		if r, ok := g.role(); ok {
 			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 				ui.Text(c, r.Nickname+" · "+r.RegionName).FontSize(12).TextColor(c.Theme().TextMuted).Grow(1).Wrap()
-				if ui.Button(c, "切换角色").FontSize(11).Clicked() {
+				if featureButton(c, "切换角色").FontSize(11).Clicked() {
 					a.openAccount(code)
 				}
 			})
 		} else {
 			ui.Text(c, "尚未加载该游戏角色。").FontSize(12).TextColor(c.Theme().TextMuted)
-			if ui.Button(c, "加载角色").Disabled(g.action.busy).Clicked() {
+			if featureButton(c, "加载角色").Disabled(g.action.busy).Clicked() {
 				a.loadAccountRoles(code)
 			}
 			return
 		}
 		if v.snapshot != nil {
-			renderNoteEntries(c, v.snapshot.Notes)
+			a.renderNoteEntries(c, v.snapshot.Notes)
 			label := "快照更新于 " + time.Unix(v.snapshot.Updated, 0).Local().Format("01-02 15:04")
 			if time.Since(time.Unix(v.snapshot.Updated, 0)) > 15*time.Minute {
 				label += " · 已超过 15 分钟，请刷新"
@@ -199,7 +201,7 @@ func noteGridColumns(width float32, count int) int {
 	return max(1, min(count, int((width+noteCardGap)/(noteCardMinWidth+noteCardGap))))
 }
 
-func renderNoteEntries(c *ui.Context, entries []account.NoteEntry) {
+func (a *App) renderNoteEntries(c *ui.Context, entries []account.NoteEntry) {
 	grid := ui.Grid(c.Key("note-entries-grid")).FillWidth().Gap(noteCardGap)
 	width := grid.LayoutBounds().W
 	windowWidth, _ := c.Size()
@@ -213,7 +215,7 @@ func renderNoteEntries(c *ui.Context, entries []account.NoteEntry) {
 			tone := noteTone(c, entry.Label)
 			ui.Column(c.Key(entry.Label)).Label(entry.Label+" · 便笺卡片").FillWidth().MinWidth(0).Height(noteCardHeight).Gap(10).Padding(15, 16).Radius(16).Background(tone.Alpha(.045)).Border(1, tone.Alpha(.10)).Children(func() {
 				ui.Row(c).FillWidth().Height(44).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(44, 44).Shrink(0).Radius(13).Background(tone.Alpha(.08)).Center().Children(func() { renderNoteIcon(c, entry.Label) })
+					ui.Box(c).Size(44, 44).Shrink(0).Radius(13).Background(tone.Alpha(.08)).Center().Children(func() { a.renderNoteIcon(c, entry.Label) })
 					ui.Text(c, entry.Label).MinWidth(0).Grow(1).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
 				})
 				ui.Text(c, entry.Value).FillWidth().Grow(1).FontSize(23).Bold().TextColor(c.Theme().Text).Wrap()

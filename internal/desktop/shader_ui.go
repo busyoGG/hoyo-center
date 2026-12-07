@@ -229,7 +229,7 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 	}
 	ui.Column(c).Fill().Padding(24).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			if ui.Button(c, "‹ 返回游戏详情").Radius(14).Clicked() {
+			if featureButton(c, "‹ 返回游戏详情").Radius(14).Clicked() {
 				a.shaderGame = ""
 			}
 		})
@@ -246,14 +246,14 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 						ui.Text(c, "DX11：含 backend.json 的资源归档走 compile_pairs.exe，不依赖游玩录制；仅对明确的 DX11 方案启用。D3D12：含 roots.json 的归档走计算 PSO（compile_compute.exe），仅计算库不可启用；含 graphics.json 的归档走图形 PSO（compile_graphics.exe），已覆盖抓取到的管线，未抓取的管线保持未覆盖。").FontSize(13)
 					}
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						if ui.Button(c, "选择阶段归档…").Disabled(p.busy || p.picking).Clicked() {
+						if featureButton(c, "选择阶段归档…").Disabled(p.busy || p.picking).Clicked() {
 							p.confirmEnable = false
 							a.pickShaderPath(code, true)
 						}
 						ui.Text(c, p.archive).FontSize(12)
 					})
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						if ui.Button(c, "选择预热工具…").Disabled(p.busy || p.picking).Clicked() {
+						if featureButton(c, "选择预热工具…").Disabled(p.busy || p.picking).Clicked() {
 							p.confirmEnable = false
 							a.pickShaderPath(code, false)
 						}
@@ -264,7 +264,7 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 							a.startShader(code)
 						}
 						if p.result.State == "ready" {
-							if ui.Button(c, "检查缓存状态").Disabled(p.busy || p.picking).Clicked() {
+							if featureButton(c, "检查缓存状态").Disabled(p.busy || p.picking).Clicked() {
 								a.checkShader(code)
 							}
 						}
@@ -273,19 +273,19 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 							if p.confirmEnable {
 								label = "确认启用"
 							}
-							if ui.Button(c, label).Disabled(a.shaderPrecompileBlocked(code) || p.busy || p.picking).Clicked() {
+							if featureButton(c, label).Disabled(a.shaderPrecompileBlocked(code) || p.busy || p.picking).Clicked() {
 								a.enableShader(code)
 							}
-							if p.confirmEnable && ui.Button(c, "暂不启用").Disabled(p.busy).Clicked() {
+							if p.confirmEnable && featureButton(c, "暂不启用").Disabled(p.busy).Clicked() {
 								p.confirmEnable = false
 								p.message = "未更改启动配置"
 							}
 						}
-						if shaderBackendActivatable(code, p.result.Identity.Backend) && ui.Button(c, "停用当前方案").Disabled(p.busy || p.picking).Clicked() {
+						if shaderBackendActivatable(code, p.result.Identity.Backend) && featureButton(c, "停用当前方案").Disabled(p.busy || p.picking).Clicked() {
 							a.disableShader(code)
 						}
 						if p.busy && p.cancel != nil {
-							if ui.Button(c, "取消任务").Clicked() && p.cancel != nil {
+							if featureButton(c, "取消任务").Clicked() && p.cancel != nil {
 								p.cancel()
 							}
 						}
@@ -296,7 +296,7 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 					if p.message != "" {
 						ui.Text(c, p.message).FontSize(13)
 					}
-					if ui.Button(c, "刷新已发布任务").Disabled(p.busy || p.picking).Clicked() {
+					if featureButton(c, "刷新已发布任务").Disabled(p.busy || p.picking).Clicked() {
 						a.refreshShaderLibraries(code)
 					}
 					for _, row := range p.published {
@@ -305,7 +305,7 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 						if code == "nap" {
 							label = row.Identity.Backend + " · " + label
 						}
-						if ui.Button(c, label).Disabled(p.busy || p.picking).Clicked() {
+						if featureButton(c, label).Disabled(p.busy || p.picking).Clicked() {
 							p.confirmEnable = false
 							p.result = row
 							p.archive, p.probe = "", ""

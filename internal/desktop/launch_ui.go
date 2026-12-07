@@ -91,7 +91,7 @@ func (a *App) initLaunch() {
 
 func (a *App) pollLaunch() {
 	s := launchUIs[a]
-	if s == nil || s.manager == nil || s.polling {
+	if s == nil || s.manager == nil || s.polling || a.maintenance || a.restartRequired {
 		return
 	}
 	s.polling = true
@@ -292,6 +292,9 @@ func (a *App) renderLaunch(c *ui.Context, code string) {
 			}
 			if launchIconButton(c, "settings", "启动设置").Clicked() {
 				a.openLaunchEditor(code)
+			}
+			if launchIconButton(c, "diagnostic", "启动诊断").Clicked() {
+				a.openDiagnostic(code)
 			}
 			if launchIconButton(c, "log", "启动日志").Clicked() {
 				a.openLaunchLog(code)

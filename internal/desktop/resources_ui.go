@@ -127,6 +127,7 @@ func (a *App) acceptResources(code string, cred *account.Credential, r account.R
 	u.action.stop()
 	defer a.continueAccountSync(code)
 	if e != nil {
+		a.detailRefreshResult(code, "resources", e)
 		u.message = "刷新失败：" + accountError(e)
 		return
 	}
@@ -171,6 +172,7 @@ func (a *App) renderResources(c *ui.Context, code string) {
 	g := s.game(code)
 	ui.Column(c.Key("account-resources/" + code)).FillWidth().Gap(12).Padding(18).Radius(21).Background(c.Theme().Surface).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+			featureIcon(c, "star", 22, c.Theme().Accent)
 			ui.Text(c, "账号资源").FontSize(17).Bold()
 			ui.Spacer(c)
 			ui.Text(c, "当前持有 · 不换算抽数").FontSize(12).TextColor(c.Theme().TextMuted)
@@ -184,7 +186,7 @@ func (a *App) renderResources(c *ui.Context, code string) {
 		if resourceAccountID(s, code) == "" {
 			ui.Row(c).Gap(10).Wrap().Children(func() {
 				ui.Text(c, "请先登录米游社账号，不需要启动游戏。")
-				if ui.Button(c, "账号登录 ›").Clicked() {
+				if featureButton(c, "账号登录 ›").Clicked() {
 					a.openAccount(code)
 				}
 			})
@@ -203,7 +205,7 @@ func (a *App) renderResources(c *ui.Context, code string) {
 				}
 			} else {
 				ui.Text(c, "尚未加载国服角色")
-				if ui.Button(c, "读取角色").Disabled(g.action.busy || s.authBlocked()).Clicked() {
+				if featureButton(c, "读取角色").Disabled(g.action.busy || s.authBlocked()).Clicked() {
 					a.loadAccountRoles(code)
 				}
 			}
@@ -212,14 +214,17 @@ func (a *App) renderResources(c *ui.Context, code string) {
 			if u.action.busy {
 				label = "正在查询…"
 			}
-			if ui.Button(c, label).Disabled(!hasRole || u.action.busy || g.action.busy || s.authBlocked()).Clicked() {
+			if featureButton(c, label).Disabled(!hasRole || u.action.busy || g.action.busy || s.authBlocked()).Clicked() {
 				a.refreshResources(code)
 			}
 		})
 		ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
 			for _, def := range account.ZZZResources() {
 				ui.Column(c.Key(def.Key)).MinWidth(130).Grow(1).Gap(6).Padding(12, 14).Radius(14).Background(c.Theme().Background).Children(func() {
-					ui.Text(c, def.Name).FontSize(12).TextColor(c.Theme().TextMuted)
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+						featureIcon(c, featureKind(def.Name), 20, c.Theme().Accent)
+						ui.Text(c, def.Name).FontSize(12).TextColor(c.Theme().TextMuted)
+					})
 					ui.Text(c, resourceAmount(u, def.Key)).FontSize(24).Bold()
 				})
 			}

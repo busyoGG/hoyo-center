@@ -73,9 +73,11 @@ type accountAuthUI struct {
 	message           string
 }
 type accountGameUI struct {
-	profile   profileUI
-	notes     noteUI
-	chronicle chronicleUI
+	cultivation cultivationUI
+	income      incomeUI
+	profile     profileUI
+	notes       noteUI
+	chronicle   chronicleUI
 
 	resources resourceUI
 	action    accountAction
@@ -90,8 +92,10 @@ type accountGameUI struct {
 	message   string
 }
 type accountUIState struct {
-	chronicle bool
-	profile   bool
+	cultivation bool
+	income      bool
+	chronicle   bool
+	profile     bool
 
 	initialized, loading, show bool
 	manageAuth                 bool
@@ -187,6 +191,8 @@ func (a *App) openAccount(code string) {
 	s.show = true
 	s.chronicle = false
 	s.profile = false
+	s.income = false
+	s.cultivation = false
 	s.tab = ""
 	if accountSupported(code) {
 		s.tab = code
@@ -426,6 +432,8 @@ func (a *App) clearAccountGames(codes ...string) {
 		a.resetResources(code)
 		a.resetNotes(code)
 		a.resetProfile(code)
+		a.resetIncome(code)
+		a.resetCultivation(code)
 		a.resetChronicle(code)
 		g.action.stop()
 		g.roles = nil
@@ -650,6 +658,7 @@ func (a *App) syncAccountStats(code string) {
 			g.action.stop()
 			defer a.continueAccountSync(code)
 			if err != nil {
+				a.detailRefreshResult(code, "gacha", err)
 				g.message = accountError(err) + " 原有快照未替换。"
 				return
 			}
@@ -706,7 +715,7 @@ func (a *App) renderAccountSidebar(c *ui.Context) {
 	if s.loading {
 		label = "米哈游账号 · 读取中…"
 	}
-	if ui.Button(c, label).Key("account-sidebar").FillWidth().Clicked() {
+	if featureButton(c, label).Key("account-sidebar").FillWidth().Clicked() {
 		a.openAccount(a.SelectedCode)
 		s.manageAuth = true
 	}
@@ -716,7 +725,7 @@ func (a *App) renderStatsEntry(c *ui.Context, code string) {
 		return
 	}
 	label := map[string]string{"nap": "调频统计", "hkrpg": "跃迁统计", "hk4e": "祈愿记录"}[code]
-	if ui.Button(c, label+" ›").Key("account-stats-entry").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+	if featureButton(c, label+" ›").Key("account-stats-entry").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
 		a.openAccount(code)
 		a.accountState().manageAuth = false
 	}
@@ -737,7 +746,7 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 			if pulls {
 				back = "‹ 返回官方统计"
 			}
-			if ui.Button(c, back).Padding(8, 12).Radius(14).Clicked() {
+			if featureButton(c, back).Padding(8, 12).Radius(14).Clicked() {
 				if pulls {
 					g := s.game("nap")
 					g.pullsView = false
@@ -751,10 +760,10 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 				if s.accountID() != "" {
 					ui.Text(c, "米哈游账号 · "+s.accountID()).FontSize(12).TextColor(c.Theme().TextMuted)
 				}
-				if ui.Button(c, "刷新登录状态").FontSize(12).Disabled(s.loading || s.webUI.action.busy || s.appUI.action.busy).Clicked() {
+				if featureButton(c, "刷新登录状态").FontSize(12).Disabled(s.loading || s.webUI.action.busy || s.appUI.action.busy).Clicked() {
 					a.restoreAccount()
 				}
-				if s.accountID() != "" && ui.Button(c, "账号设置").FontSize(12).Clicked() {
+				if s.accountID() != "" && featureButton(c, "账号设置").FontSize(12).Clicked() {
 					s.manageAuth = true
 				}
 			})
@@ -770,7 +779,11 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 					a.renderAccountAuth(c, true)
 				}
 				if s.tab != "" {
-					if s.profile {
+					if s.cultivation {
+						a.renderCultivation(c, s.tab)
+					} else if s.income {
+						a.renderIncome(c, s.tab)
+					} else if s.profile {
 						a.renderCharacters(c, s.tab)
 					} else if s.chronicle {
 						a.renderChronicle(c, s.tab)
@@ -783,12 +796,16 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 					}
 				}
 				ui.Row(c).MarginTop(8).Children(func() {
-					if ui.Button(c, "数据说明").FontSize(11).TextColor(c.Theme().TextMuted).Clicked() {
+					if featureButton(c, "数据说明").FontSize(11).TextColor(c.Theme().TextMuted).Clicked() {
 						s.showDataNotes = !s.showDataNotes
 					}
 				})
 				if s.showDataNotes {
-					if s.profile {
+					if s.cultivation {
+						ui.Text(c, "计划保存在本机；只计算官方材料需求，不修改游戏等级、不消耗材料。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+					} else if s.income {
+						ui.Text(c, "官方历史收入统计，不是当前余额；月份以北京时间计，数据可能延迟。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+					} else if s.profile {
 						ui.Text(c, "账号概览和角色装备来自米游社官方战绩，只读查询。数据是标有时间的快照，不代表游戏内实时状态；未返回字段显示暂不支持，验证受限时保留旧数据。命座/星魂/影画角标仅展示官方明确值，未知不显示为0。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
 					} else {
 						ui.Text(c, "不启动游戏、不读取浏览器 Cookie；凭据仅存系统密钥环。绝区零／星铁默认展示官方汇总与高稀有记录；绝区零的逐抽与 UIGF 在二级入口单独管理。原神保存接口可见逐抽，首次同步可能缺更早历史；首个五星间隔只表示已知抽数。原神 UP 按国服历史卡池时间与名单匹配（社区数据），未知不标；集录不判断定轨命中。分页结束不代表历史完整，当前抽数不等于官方保底。").FontSize(11).TextColor(c.Theme().TextMuted)
@@ -821,17 +838,17 @@ func (a *App) renderAccountAuth(c *ui.Context, app bool) {
 			if app {
 				label = "授权 App 账号…"
 			}
-			if ui.Button(c, label).Disabled(s.authBlocked() || u.scanning).Clicked() {
+			if featureButton(c, label).Disabled(s.authBlocked() || u.scanning).Clicked() {
 				if app {
 					u.consent = true
 				} else {
 					a.startAccountQR(false)
 				}
 			}
-			if ui.Button(c, "删除本机此项凭据").Disabled(s.authBlocked()).Clicked() {
+			if featureButton(c, "删除本机此项凭据").Disabled(s.authBlocked()).Clicked() {
 				a.forgetAccount(app)
 			}
-			if u.scanning && ui.Button(c, "取消本次扫码").Disabled(u.action.saving).Clicked() {
+			if u.scanning && featureButton(c, "取消本次扫码").Disabled(u.action.saving).Clicked() {
 				a.cancelAccountQR(app)
 			}
 		})
@@ -839,10 +856,10 @@ func (a *App) renderAccountAuth(c *ui.Context, app bool) {
 			ui.Column(c).Gap(8).Children(func() {
 				ui.Text(c, "是否授予账号级 SToken，用于星铁官方跃迁统计与原神祈愿、绝区零逐抽？这不是只读授权。删除本机凭据不等于官方服务端吊销。")
 				ui.Row(c).Gap(8).Wrap().Children(func() {
-					if ui.Button(c, "我了解权限，生成 App 二维码").Disabled(s.authBlocked()).Clicked() {
+					if featureButton(c, "我了解权限，生成 App 二维码").Disabled(s.authBlocked()).Clicked() {
 						a.startAccountQR(true)
 					}
-					if ui.Button(c, "暂不授权").Clicked() {
+					if featureButton(c, "暂不授权").Clicked() {
 						u.consent = false
 					}
 				})
@@ -909,7 +926,7 @@ func (a *App) renderAccountGame(c *ui.Context, code string) {
 			if code == "nap" && g.pullsView {
 				return
 			}
-			if ui.Button(c, label).Padding(10, 16).Radius(14).Background(accent).TextColor(ink).Disabled(g.action.busy || s.authBlocked() || len(g.roles) == 0).Clicked() {
+			if featureButton(c, label).Padding(10, 16).Radius(14).Background(accent).TextColor(ink).Disabled(g.action.busy || s.authBlocked() || len(g.roles) == 0).Clicked() {
 				a.syncAccountStats(code)
 			}
 
@@ -924,10 +941,10 @@ func (a *App) renderAccountGame(c *ui.Context, code string) {
 			} else {
 				ui.Text(c, "暂无可选角色")
 			}
-			if ui.Button(c, "刷新角色").Disabled(g.action.busy || s.authBlocked()).Clicked() {
+			if featureButton(c, "刷新角色").Disabled(g.action.busy || s.authBlocked()).Clicked() {
 				a.loadAccountRoles(code)
 			}
-			if code == "nap" && ui.Button(c, "逐抽记录 ›").Clicked() {
+			if code == "nap" && featureButton(c, "逐抽记录 ›").Clicked() {
 				g.pullsView = true
 				g.uigf = nil
 			}

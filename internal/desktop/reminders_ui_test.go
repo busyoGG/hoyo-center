@@ -15,6 +15,7 @@ import (
 func reminderTestApp(t *testing.T) *App {
 	a, s, r := profileTestApp(t, "hkrpg")
 	a.SelectedCode = "hkrpg"
+	a.broadcasts = &broadcastUI{games: map[string]*broadcastGame{}}
 	a.reminders = &reminderUI{loaded: true, settings: reminders.Defaults(), path: filepath.Join(t.TempDir(), "reminders.json"), filter: "全部"}
 	now := time.Now()
 	aid := chronicleAccountID(s, "hkrpg")

@@ -205,7 +205,7 @@ func TestPlaytimeInlineCalendarAndSessions(t *testing.T) {
 	p.summary = launch.Summary{TotalMS: 5400000, Days: map[string]int64{day: 5400000}, Records: []launch.Record{{ID: "test", Profile: "测试方案", Status: "forced", Partial: true, Start: today.UnixMilli(), End: today.Add(time.Hour).UnixMilli(), DurationMS: 5400000, Segments: []launch.Segment{{Day: day, DurationMS: 5400000}}}}}
 	a.openPlaytime("hk4e")
 	tt := ui.NewTester(func(c *ui.Context) { a.renderPlaytime(c, "hk4e") }, 840, 900)
-	if !tt.HasText("原神 · 游玩记录") || !tt.HasText("测试方案 · 强制停止 · 仅统计受管时段／记录不完整") {
+	if !tt.HasText("原神 · 游玩记录") || (!tt.HasText("测试方案") || !tt.HasText("强制停止") || !tt.HasText("仅统计受管时段 · 记录不完整")) {
 		t.Fatal(tt.Texts())
 	}
 	if err := tt.Click("‹ 上月"); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/busyoGG/hoyo-center/internal/apppaths"
+	"github.com/busyoGG/hoyo-center/internal/backup"
 	"github.com/busyoGG/hoyo-center/internal/shader"
 	"os"
 	"os/signal"
@@ -50,6 +51,21 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 1, fmt.Errorf("统一应用存储目录：%w", err)
 	}
+	lease, err := apppaths.AcquireLease(root)
+	if err != nil {
+		return 1, err
+	}
+	defer lease.Close()
+	if backup.Pending(root) {
+		if err = lease.Exclusive(); err != nil {
+			return 1, err
+		}
+		err = backup.Recover(root)
+		lease.Shared()
+		if err != nil {
+			return 1, err
+		}
+	}
 	args = append([]string(nil), args...)
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == "--data-dir" {
@@ -76,6 +92,7 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	app.MaintenanceLease = lease
 	desktop.WireFeatures(app)
 	if err = app.Run(); err != nil {
 		return 1, err

@@ -65,6 +65,7 @@ func (a *App) loadProfileSection(code, section string) {
 	r, _ := g.role()
 	snap, err := a.chronicleStore().Load(chronicleAccountID(s, code), r, section, false)
 	if err == nil {
+		a.rememberGameArtwork(code, snap)
 		v.cache[section] = snap
 	} else if !errors.Is(err, account.ErrNotFound) {
 		v.messages[section] = "本机缓存无法读取，请手动刷新。"
@@ -110,6 +111,7 @@ func (a *App) acceptProfile(code, section, identity, aid string, r account.Role,
 	if err != nil {
 		errors.As(err, &v.verification)
 		v.verificationKey = section
+		a.detailRefreshResult(code, section, err)
 		v.messages[section] = noteError(err) + " 已有缓存保留；不会自动重试。"
 		return
 	}
@@ -117,6 +119,7 @@ func (a *App) acceptProfile(code, section, identity, aid string, r account.Role,
 		v.messages[section] = "返回角色与所选角色不符，未更新数据。"
 		return
 	}
+	a.rememberGameArtwork(code, snap)
 	v.cache[section] = snap
 	v.messages[section] = "已更新官方数据。"
 	if err := a.chronicleStore().Save(snap); err != nil {
@@ -142,7 +145,7 @@ func (a *App) profileControls(c *ui.Context, code, section, label string) bool {
 	}
 	if chronicleAccountID(s, code) == "" {
 		ui.Text(c, "登录米游社后查看账号概览与已拥有角色。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-		if ui.Button(c, "登录米游社").Clicked() {
+		if featureButton(c, "登录米游社").Clicked() {
 			a.openAccount(code)
 		}
 		return false
@@ -154,7 +157,7 @@ func (a *App) profileControls(c *ui.Context, code, section, label string) bool {
 	}
 	if len(labels) == 0 {
 		ui.Text(c, "尚未加载该游戏账号角色。").FontSize(12)
-		if ui.Button(c, "加载账号角色").Disabled(s.authBlocked() || g.action.busy).Clicked() {
+		if featureButton(c, "加载账号角色").Disabled(s.authBlocked() || g.action.busy).Clicked() {
 			a.loadAccountRoles(code)
 		}
 		return false
@@ -170,7 +173,7 @@ func (a *App) profileControls(c *ui.Context, code, section, label string) bool {
 			}
 		}
 		ui.Spacer(c)
-		if ui.Button(c, label).Padding(8, 14).Radius(12).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.10)).Disabled(v.action.busy || v.verificationBusy || s.authBlocked()).Clicked() {
+		if featureButton(c, label).Padding(8, 14).Radius(12).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.10)).Disabled(v.action.busy || v.verificationBusy || s.authBlocked()).Clicked() {
 			a.refreshProfile(code, section)
 		}
 	})
@@ -211,7 +214,10 @@ func profileStats(c *ui.Context, stats []account.ProfileStat) {
 			}
 			ui.Column(c).MinWidth(136).Grow(1).Gap(8).Padding(14, 16).Radius(15).Background(color.Alpha(.07)).Children(func() {
 				ui.Text(c, st.Value).FontSize(23).Bold().TextColor(color)
-				ui.Text(c, st.Label).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+				ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+					featureIcon(c, featureKind(st.Label), 16, c.Theme().Accent)
+					ui.Text(c, st.Label).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+				})
 			})
 		}
 	})
@@ -224,9 +230,12 @@ func (a *App) renderOverview(c *ui.Context, code string) {
 	v := &a.accountState().game(code).profile
 	ui.Column(c.Key("game-overview/"+code)).FillWidth().Gap(13).Padding(20, 22).Radius(20).Background(c.Theme().Surface).Children(func() {
 		ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "账号概览").FontSize(18).Bold()
+			ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
+				featureIcon(c, "overview", 21, c.Theme().Accent)
+				ui.Text(c, "账号概览").FontSize(18).Bold()
+			})
 			ui.Spacer(c)
-			if ui.Button(c, characterListLabel(code)+" ›").FontSize(12).Clicked() {
+			if featureButton(c, characterListLabel(code)+" ›").FontSize(12).Clicked() {
 				a.openCharacters(code)
 			}
 		})
@@ -241,7 +250,7 @@ func (a *App) renderOverview(c *ui.Context, code string) {
 				if v.showMore {
 					label = "收起更多统计"
 				}
-				if ui.Button(c, label).FontSize(11).TextColor(c.Theme().TextMuted).Clicked() {
+				if featureButton(c, label).FontSize(11).TextColor(c.Theme().TextMuted).Clicked() {
 					v.showMore = !v.showMore
 				}
 				if v.showMore {
@@ -260,9 +269,15 @@ func (a *App) renderOverview(c *ui.Context, code string) {
 }
 func (a *App) profileArtwork(c *ui.Context, url, name string, size float32) {
 	if image := a.gachaIcon(url); image != nil {
-		ui.Image(c, image).Size(size, size).Radius(12).Fit(ui.Contain)
+		img := ui.Image(c, image).Label(name+" · 图片").Size(size, size).Radius(12).Fit(ui.Contain)
+		if strings.HasPrefix(name, "行迹 #") {
+			img.Background(ui.Hex("#52647b"))
+		}
 	} else {
-		ui.Box(c).Size(size, size).Radius(12).Background(c.Theme().Accent.Alpha(.08)).Center().Children(func() { ui.Text(c, firstRune(name)).FontSize(22).TextColor(c.Theme().Accent) })
+		if officialArtURL(url) && a.running {
+			c.After(30 * time.Second)
+		}
+		ui.Box(c).Label(name+" · 图片").Size(size, size).Radius(12).Background(c.Theme().Accent.Alpha(.08)).Center().Children(func() { featureIcon(c, featureKind(name), size*.6, c.Theme().Accent) })
 	}
 }
 func firstRune(s string) string {
@@ -297,9 +312,10 @@ func (a *App) renderCharacters(c *ui.Context, code string) {
 	}
 	ui.Column(c).FillWidth().Gap(16).Children(func() {
 		ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+			featureIcon(c, "person", 25, c.Theme().Accent)
 			ui.Text(c, characterListLabel(code)).FontSize(24).Bold()
 			ui.Spacer(c)
-			if v.selected != "" && ui.Button(c, characterBackLabel(code)).Clicked() {
+			if v.selected != "" && featureButton(c, characterBackLabel(code)).Clicked() {
 				v.selected = ""
 				section = "characters"
 			}
@@ -340,7 +356,7 @@ func (a *App) renderCharacters(c *ui.Context, code string) {
 									characterRankTag(c, code, ch.Rank)
 								})
 							})
-							if ui.Button(c, characterViewLabel(code)).FillWidth().FontSize(11).Padding(3, 8).Height(24).Clicked() {
+							if featureButton(c, characterViewLabel(code)).FillWidth().FontSize(11).Padding(3, 8).Height(24).Clicked() {
 								v.selected = ch.ID
 								a.loadProfileSection(code, "character-"+ch.ID)
 								if v.cache["character-"+ch.ID] == nil && !v.action.busy && !v.verificationBusy {
@@ -381,6 +397,11 @@ func (a *App) renderCharacterDetail(c *ui.Context, code string, ch account.Chara
 			}
 		})
 	})
+	if account.CultivationSupported(account.Game(code).Biz) {
+		if featureButton(c, "制定养成计划 ›").Disabled(a.accountState().game(code).cultivation.action.busy).Clicked() {
+			a.openCultivation(code, ch.ID)
+		}
+	}
 	ui.Text(c, characterWeaponLabel(code)).FontSize(18).Bold()
 	if ch.Weapon == nil {
 		ui.Text(c, "未装备，或官方未提供"+characterWeaponLabel(code)+"信息。").FontSize(12).TextColor(c.Theme().TextMuted)

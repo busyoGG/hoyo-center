@@ -10,6 +10,9 @@ import (
 // Attempts live only for this application run, independently of cached data.
 // A failed/verification-gated request counts as an attempt, not a timer retry.
 type accountAutoSync struct {
+	periodic         bool
+	periodicIdentity string
+	periodicPaused   map[string]bool
 	visited          bool
 	attempted        map[string]bool
 	paused           map[string]bool
@@ -38,6 +41,9 @@ func accountSyncIdentity(s *accountUIState, g *accountGameUI, code string) strin
 }
 
 func (a *App) visitAccountGame(code string) {
+	if a.maintenance || a.restartRequired {
+		return
+	}
 	if !accountSupported(code) {
 		return
 	}
@@ -46,7 +52,7 @@ func (a *App) visitAccountGame(code string) {
 	}
 	v := a.accountSync[code]
 	if v == nil {
-		v = &accountAutoSync{attempted: map[string]bool{}, paused: map[string]bool{}, challenged: map[string]bool{}}
+		v = &accountAutoSync{attempted: map[string]bool{}, paused: map[string]bool{}, challenged: map[string]bool{}, periodicPaused: map[string]bool{}}
 		a.accountSync[code] = v
 	}
 	v.visited = true
@@ -54,6 +60,9 @@ func (a *App) visitAccountGame(code string) {
 }
 
 func (a *App) nextAccountSync(code string) *accountSyncTask {
+	if a.maintenance || a.restartRequired {
+		return nil
+	}
 	v := a.accountSync[code]
 	if v == nil || !v.visited {
 		return nil
@@ -68,6 +77,16 @@ func (a *App) nextAccountSync(code string) *accountSyncTask {
 	}
 	identity := accountSyncIdentity(s, g, code)
 	if identity == "" {
+		return nil
+	}
+	if v.periodic && v.periodicIdentity != identity {
+		v.periodic = false
+		v.inFlight = ""
+		v.verified = nil
+		v.verifiedIdentity = ""
+	}
+	if v.periodicPaused[identity] {
+		v.current = "定时刷新已暂停 · 请手动处理验证或错误后恢复"
 		return nil
 	}
 	if v.paused[identity] {
@@ -110,19 +129,42 @@ func (a *App) nextAccountSync(code string) *accountSyncTask {
 		if !v.attempted[key] {
 			v.attempted[key] = true
 			v.inFlight = key
-			v.current = "首次自动同步 · 正在读取" + accountSyncSectionName(code, section)
+			prefix := "首次自动同步"
+			if v.periodic {
+				prefix = "定时刷新"
+			}
+			v.current = prefix + " · 正在读取" + accountSyncSectionName(code, section)
 			return &accountSyncTask{section: section}
 		}
 	}
 	v.verified, v.verifiedIdentity = nil, ""
-	v.current = "首次自动同步已结束 · 各项结果见对应卡片或页面，后续可手动刷新"
+	v.inFlight = ""
+	if v.periodic {
+		v.periodic = false
+		v.periodicIdentity = ""
+		v.current = "本轮定时刷新已结束 · 各项结果见对应卡片或页面"
+	} else {
+		v.current = "首次自动同步已结束 · 各项结果见对应卡片或页面，后续可手动刷新"
+	}
 	return nil
 }
 
 func (a *App) continueAccountSync(code string) {
 	// Never start requests while rendering a view or in screenshot tests.
-	if !a.running {
+	if !a.running || a.maintenance || a.restartRequired || a.exiting {
 		return
+	}
+	if v := a.accountSync[code]; v != nil {
+		id := accountSyncIdentity(a.accountState(), a.accountState().game(code), code)
+		if v.periodicPaused[id] {
+			return
+		}
+		if v.periodic {
+			if gate, section := a.accountSyncGate(code); gate != nil {
+				a.detailRefreshResult(code, section, gate)
+				return
+			}
+		}
 	}
 	if a.autoVerifyAccountSync(code) {
 		return

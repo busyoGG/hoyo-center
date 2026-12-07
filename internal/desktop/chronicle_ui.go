@@ -103,6 +103,7 @@ func (a *App) selectChronicleRole(code string) {
 	v.cache[key] = nil
 	snap, e := a.chronicleStore().Load(aid, r, v.section(), v.previous && v.tab == "battle")
 	if e == nil {
+		a.rememberGameArtwork(code, snap)
 		v.cache[key] = snap
 		// Refresh old artwork-free snapshots once, retaining cached content.
 		if snap.Section == "calendar" && snap.CalendarArtVersion < 2 && a.accountSync[code] == nil {
@@ -174,6 +175,8 @@ func (a *App) acceptChronicle(code string, r account.Role, aid, identity, key st
 	v.verificationKey = key
 	if e != nil {
 		errors.As(e, &v.verification)
+		section, _ := chronicleVerificationTarget(key)
+		a.detailRefreshResult(code, section, e)
 		v.messages[key] = chronicleError(e) + " 已有缓存保留，未自动重试。"
 		return
 	}
@@ -181,6 +184,7 @@ func (a *App) acceptChronicle(code string, r account.Role, aid, identity, key st
 		v.messages[key] = "官方未返回可用数据。"
 		return
 	}
+	a.rememberGameArtwork(code, snap)
 	v.cache[key] = snap
 	v.selectedSeason = ""
 	v.messages[key] = ""
@@ -213,13 +217,13 @@ func (a *App) renderChronicle(c *ui.Context, code string) {
 	if !account.Game(code).Calendar {
 		title = "战绩 · 配队"
 	}
-	ui.Text(c, title).FontSize(23).Bold()
+	featureHeading(c, title, "")
 	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
 		for _, tab := range []struct{ key, label string }{{"banner", "卡池"}, {"event", "活动"}, {"battle", "周期战斗"}} {
 			if tab.key != "battle" && !account.Game(code).Calendar {
 				continue
 			}
-			button := ui.Button(c, tab.label).Padding(9, 18).Radius(12)
+			button := featureButton(c, tab.label).Padding(9, 18).Radius(12)
 			if v.tab == tab.key {
 				button.Background(c.Theme().Accent.Alpha(.14)).TextColor(c.Theme().Accent)
 			}
@@ -247,10 +251,10 @@ func (a *App) renderChronicle(c *ui.Context, code string) {
 		} else {
 			ui.Text(c, "尚未读取角色").FontSize(13).TextColor(c.Theme().TextMuted)
 		}
-		if ui.Button(c, "读取角色").Disabled(g.action.busy || s.authBlocked() || chronicleAccountID(s, code) == "").Clicked() {
+		if featureButton(c, "读取角色").Disabled(g.action.busy || s.authBlocked() || chronicleAccountID(s, code) == "").Clicked() {
 			a.loadAccountRoles(code)
 		}
-		if ui.Button(c, "刷新官方数据").Disabled(v.action.busy || !hasRole || v.identity == "" || s.authBlocked()).Clicked() {
+		if featureButton(c, "刷新官方数据").Disabled(v.action.busy || !hasRole || v.identity == "" || s.authBlocked()).Clicked() {
 			a.refreshChronicle(code)
 		}
 	})
@@ -356,7 +360,7 @@ func (a *App) renderCalendarItems(c *ui.Context, v *chronicleUI, snap *account.C
 			}
 		}
 		for _, label := range filters {
-			b := ui.Button(c, label).FontSize(12).Padding(5, 12).Radius(10)
+			b := featureButton(c, label).FontSize(12).Padding(5, 12).Radius(10)
 			if v.filter == label || v.filter == "" && label == "全部" {
 				b.TextColor(c.Theme().Accent)
 			}

@@ -5,16 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/busyoGG/hoyo-center/internal/apppaths"
-	"io"
-	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/egoist/mygo/ui"
@@ -22,10 +18,11 @@ import (
 
 var gachaArt = struct {
 	sync.Mutex
-	images     map[string]*ui.Bitmap
-	pending    map[string]bool
-	retryAfter map[string]time.Time
-}{images: map[string]*ui.Bitmap{}, pending: map[string]bool{}, retryAfter: map[string]time.Time{}}
+	images       map[string]*ui.Bitmap
+	pending      map[string]bool
+	retryAfter   map[string]time.Time
+	refreshAfter map[string]time.Time
+}{images: map[string]*ui.Bitmap{}, pending: map[string]bool{}, retryAfter: map[string]time.Time{}, refreshAfter: map[string]time.Time{}}
 
 func officialArtURL(raw string) bool {
 	u, err := url.Parse(raw)
@@ -47,63 +44,55 @@ func (a *App) gachaIcon(raw string) *ui.Bitmap {
 	if !officialArtURL(raw) {
 		return nil
 	}
+	now := time.Now()
 	gachaArt.Lock()
-	img, ok := gachaArt.images[raw]
+	img, known := gachaArt.images[raw]
 	pending := gachaArt.pending[raw]
-	if ok && img == nil && a.running && !time.Now().Before(gachaArt.retryAfter[raw]) {
-		ok = false
-	}
-	if !ok && !pending && a.running {
+	due := !known || (img == nil && !now.Before(gachaArt.retryAfter[raw])) || (img != nil && !gachaArt.refreshAfter[raw].IsZero() && !now.Before(gachaArt.refreshAfter[raw]))
+	start := a.running && due && !pending
+	if start {
 		gachaArt.pending[raw] = true
 	}
 	gachaArt.Unlock()
-	if ok || pending || !a.running {
+	if !start {
 		return img
 	}
 	go func() {
-		var bitmap *ui.Bitmap
+		ctx := a.accountContext()
+		select {
+		case artworkDownloads <- struct{}{}:
+		case <-ctx.Done():
+			gachaArt.Lock()
+			delete(gachaArt.pending, raw)
+			gachaArt.Unlock()
+			return
+		}
 		sum := sha256.Sum256([]byte(raw))
 		path := filepath.Join(apppaths.Root(), "artwork", fmt.Sprintf("%x.img", sum[:]))
-		b, err := os.ReadFile(path)
-		if err == nil {
-			bitmap, _ = ui.DecodeBitmap(b)
-		}
-		if bitmap == nil {
-			client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-				if len(via) > 5 || !officialArtURL(r.URL.String()) {
-					return fmt.Errorf("unsupported artwork redirect")
-				}
-				return nil
-			}}
-			req, _ := http.NewRequestWithContext(a.accountContext(), http.MethodGet, raw, nil)
-			response, err := client.Do(req)
-			if err == nil {
-				defer response.Body.Close()
-				if response.StatusCode == http.StatusOK {
-					b, err = io.ReadAll(io.LimitReader(response.Body, 4<<20))
-					if err == nil {
-						bitmap, _ = ui.DecodeBitmap(b)
-						if bitmap != nil {
-							_ = os.MkdirAll(filepath.Dir(path), 0700)
-							_ = os.WriteFile(path, b, 0600)
-						}
-					}
-				}
-			}
-		}
+		bitmap, fresh := loadArtwork(ctx, raw, path, artworkHTTPClient(), time.Now())
+		<-artworkDownloads
 		gachaArt.Lock()
-		gachaArt.images[raw] = bitmap
 		if bitmap == nil {
-			gachaArt.retryAfter[raw] = time.Now().Add(30 * time.Second)
+			bitmap = img
+		}
+		gachaArt.images[raw] = bitmap
+		next := time.Now().Add(30 * time.Second)
+		if fresh {
+			next = time.Now().Add(artworkFreshFor)
+		}
+		if bitmap == nil {
+			gachaArt.retryAfter[raw] = next
 		} else {
+			gachaArt.refreshAfter[raw] = next
 			delete(gachaArt.retryAfter, raw)
 		}
 		delete(gachaArt.pending, raw)
 		gachaArt.Unlock()
 		a.Update(func() {})
 	}()
-	return nil
+	return img
 }
+
 func gachaIconURL(item account.Object) string {
 	for _, key := range []string{"icon", "icon_url", "item_url", "item_icon", "head_icon_url", "avatar", "image", "big_icon"} {
 		if v, ok := item[key].(string); ok && officialArtURL(v) {
@@ -234,6 +223,9 @@ func (a *App) gachaRecord(c *ui.Context, rec, item account.Object, key string, m
 	if icon == "" {
 		icon = gachaIconURL(rec)
 	}
+	if icon == "" {
+		icon = gameArtworkURL(game, name)
+	}
 	if icon == "" && game == "hk4e" {
 		icon = genshinArtNames()[accountText(rec["item_id"])]
 		if icon == "" {
@@ -249,8 +241,7 @@ func (a *App) gachaRecord(c *ui.Context, rec, item account.Object, key string, m
 				if icon != "" {
 					c.After(30 * time.Second)
 				}
-				r, _ := utf8.DecodeRuneInString(name)
-				ui.Box(c).Fill().Center().Children(func() { ui.Text(c, string(r)).FontSize(24).Bold().TextColor(tone) })
+				ui.Box(c).Fill().Center().Children(func() { featureIcon(c, "star", 30, tone) })
 			}
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(10).Children(func() {

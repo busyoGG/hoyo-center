@@ -11,7 +11,15 @@ import (
 
 // ExecPart runs only the requested frozen snapshot stage. Main must os.Exit with
 // the returned code; errors should be printed and dispatched as a nonzero exit.
-func ExecPart(dir, part string) (int, error) {
+func ExecPart(dir, part string) (result int, resultErr error) {
+	stageEvent(dir, part, "started", nil)
+	defer func() {
+		code := result
+		if resultErr != nil && code == 0 {
+			code = 1
+		}
+		stageEvent(dir, part, "finished", &code)
+	}()
 	var snap Snapshot
 	if e := readJSON(filepath.Join(dir, "snapshot.json"), &snap); e != nil {
 		return 1, e

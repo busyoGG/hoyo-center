@@ -10,6 +10,20 @@ import (
 // View renders the native shell. It never starts work simply by being rendered,
 // allowing screenshot tests to use fixture state without touching real data.
 func (a *App) View(c *ui.Context) {
+	if a.maintenance || a.restartRequired {
+		ui.Column(c).Fill().Padding(30).Gap(16).Children(func() {
+			ui.Text(c, "备份恢复维护").FontSize(26).Bold()
+			message := "正在恢复，请勿关闭应用…"
+			if a.restartRequired {
+				message = "恢复已完成。请完全退出并重新打开 Hoyo Center。"
+			}
+			ui.Text(c, message).Wrap()
+			if a.restartRequired && ui.Button(c, "退出应用").Clicked() {
+				a.exitSafely()
+			}
+		})
+		return
+	}
 	dark, color := a.colors(c)
 	if a.pages == nil {
 		a.pages = make(map[string]*page)

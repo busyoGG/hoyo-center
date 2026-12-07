@@ -185,7 +185,7 @@ func (a *App) renderScreenshots(c *ui.Context, code string) bool {
 	}
 	desktopScroll(c.Key("screenshots/"+code), &s.scroll).Fill().Padding(24).Gap(18).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "‹ 返回详情").Clicked() {
+			if featureButton(c, "‹ 返回详情").Clicked() {
 				a.screenshotGame = ""
 			}
 			ui.Text(c, "游戏截图").FontSize(24).Bold()
@@ -194,13 +194,13 @@ func (a *App) renderScreenshots(c *ui.Context, code string) bool {
 		ui.Text(c, "查看游戏里的精彩瞬间").FontSize(13).TextColor(c.Theme().TextMuted)
 		gachaPanel(c, func() {
 			ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-				if ui.Button(c, "选择目录…").Clicked() {
+				if featureButton(c, "选择目录…").Clicked() {
 					a.chooseScreenshots(code, false)
 				}
-				if ui.Button(c, "自动识别").Disabled(s.busy).Clicked() {
+				if featureButton(c, "自动识别").Disabled(s.busy).Clicked() {
 					a.chooseScreenshots(code, true)
 				}
-				if ui.Button(c, "刷新截图").Disabled(s.busy).Clicked() {
+				if featureButton(c, "刷新截图").Disabled(s.busy).Clicked() {
 					a.refreshScreenshots(code, s.page)
 				}
 			})
@@ -237,11 +237,11 @@ func (a *App) renderScreenshots(c *ui.Context, code string) bool {
 			}
 		})
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "上一页").Disabled(s.page == 0).Clicked() {
+			if featureButton(c, "上一页").Disabled(s.page == 0).Clicked() {
 				a.refreshScreenshots(code, s.page-1)
 			}
 			ui.Text(c, fmt.Sprintf("%d / %d 页", s.page+1, (len(s.files)+screenshotPageSize-1)/screenshotPageSize)).FontSize(12)
-			if ui.Button(c, "下一页").Disabled((s.page+1)*screenshotPageSize >= len(s.files)).Clicked() {
+			if featureButton(c, "下一页").Disabled((s.page+1)*screenshotPageSize >= len(s.files)).Clicked() {
 				a.refreshScreenshots(code, s.page+1)
 			}
 		})
@@ -345,29 +345,29 @@ func (v *screenshotViewer) view(c *ui.Context) {
 	ui.Column(c).Fill().Padding(18).Gap(12).Background(c.Theme().Background).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 			if v.win == nil {
-				if ui.Button(c, "‹ 返回截图").Disabled(v.busy).Clicked() {
+				if featureButton(c, "‹ 返回截图").Disabled(v.busy).Clicked() {
 					v.closed = true
 					v.a.screenshotState(v.code).viewer = nil
 				}
 			}
 			ui.Text(c, filepath.Base(v.path)).FontSize(15).Bold().Grow(1).SingleLine()
-			if ui.Button(c, "−").Clicked() {
+			if featureButton(c, "−").Clicked() {
 				v.scaleAt(.8, v.box.X+v.box.W/2, v.box.Y+v.box.H/2)
 			}
 			ui.Text(c, fmt.Sprintf("%.0f%%", v.zoom*100)).FontSize(12)
-			if ui.Button(c, "＋").Clicked() {
+			if featureButton(c, "＋").Clicked() {
 				v.scaleAt(1.25, v.box.X+v.box.W/2, v.box.Y+v.box.H/2)
 			}
-			if ui.Button(c, "适应窗口").Clicked() {
+			if featureButton(c, "适应窗口").Clicked() {
 				v.reset()
 			}
-			if ui.Button(c, "复制图片").Disabled(v.busy || v.bitmap == nil).Clicked() {
+			if featureButton(c, "复制图片").Disabled(v.busy || v.bitmap == nil).Clicked() {
 				v.action("copy")
 			}
-			if ui.Button(c, "另存为…").Disabled(v.busy || v.bitmap == nil).Clicked() {
+			if featureButton(c, "另存为…").Disabled(v.busy || v.bitmap == nil).Clicked() {
 				v.action("save")
 			}
-			if ui.Button(c, "删除…").Disabled(v.busy).Clicked() {
+			if featureButton(c, "删除…").Disabled(v.busy).Clicked() {
 				v.action("delete")
 			}
 		})

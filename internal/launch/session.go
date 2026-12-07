@@ -129,16 +129,21 @@ func (m *Manager) StartWithNotifications(code, profileID string, notify bool) (*
 	if e = privateJSON(filepath.Join(dir, "session.json"), s); e != nil {
 		return nil, e
 	}
+	stageEvent(dir, "prepare", "started", nil)
 	exe, e := canonical(m.paths.Executable)
 	if e == nil {
 		e = m.system.start(s.ControlUnit, []string{exe, "--launch-control", dir}, false)
 	}
 	if e != nil {
+		failure := 1
+		stageEvent(dir, "prepare", "finished", &failure)
 		s.State = Failed
 		s.Message = "后台会话启动失败：" + e.Error()
 		_ = privateJSON(filepath.Join(dir, "session.json"), s)
 		return nil, e
 	}
+	success := 0
+	stageEvent(dir, "prepare", "finished", &success)
 	if e = m.prune(code); e != nil {
 		return s, e
 	}
