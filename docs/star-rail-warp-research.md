@@ -117,3 +117,19 @@ Hoyo Center：请求路径与 MHYWarp 对齐，明确发送 `auth_appid` 与 `re
 本轮是研究和只读验证，没有给 Hoyo Center 添加按钮或同步实现，也没有替换可执行文件。后续若采用，应明确命名为“跃迁统计／五星记录”，复用统一账号，按账号／UID 隔离快照，凭据只在内存或系统密钥环保存，导出不带 Cookie。将既有 -100 错误提示也调整为可用官方统计，而不是让用户启动游戏。
 
 本次探测只输出状态码、字段名、节点数量、翻页标识是否重叠；Cookie、SToken、活动 Token、角色 UID、记录正文、完整授权链接均不输出或落盘。没有启动游戏、Wine、Proton 或用户脚本，没有写入 Prefix 和游戏目录。
+
+## 本轮：版本名称与时间来源专项核查
+
+- 版本标题接入共享元数据目录：原神 54 个、星铁 32 个、绝区零 21 个。原神/星铁名称核对 BWIKI 的版本历史/更新专题，绝区零名称来自官方新闻公告 getContentList（273/279 频道）及官网当前版本标题；未收录名称只保留版本号，不虚构标题。
+- 星铁完整逐抽 getGachaLog / getLdGachaLog 返回 time，统计 five_star_list 不提供时间；官方前端把 version_id 当分页状态传递，不能直接当展示版本号。
+- 只读检查最新本机游戏网页缓存：没有 JSON time/five_star_list 响应，存在授权链接。仅测试 1 个现有授权，返回 -101，未取得逐抽列表，不修改游戏、不重新登录、不继续试失效授权。此前 genAuthKey 的 -100 失败不变，本轮不重复同一申请。
+- 统计记录 ID 高位呈现日期编码特征，但无独立逐抽 time 对照，只是线索，不作为时间来源，更不能以此宣称已恢复真实时间。
+- 已接通可验证来源的使用路径：当前账号/角色保存的 UIGF 逐抽记录 -> 同池抽卡 ID + 物品 ID 严格匹配 -> 展示记录自带 time 与来源 -> 按国服版本日历归组。没有匹配仍显示“版本未确认”。不按名字、数量或顺序切分。导入不会冒充官方新同步时间。
+- 当前机器尚未有可验证的星铁逐抽时间数据。自动获取真实时间仍需要有效游戏内记录链接，或用户已有的 UIGF 导出；本轮没有启动游戏，不能把界面与合成数据测试当成真实账号时间已恢复。
+
+公开来源：
+- https://wiki.biligame.com/ys/版本
+- https://wiki.biligame.com/sr/版本更新
+- https://api-takumi-static.mihoyo.com/content_v2_user/app/706fd13a87294881/getContentList
+- https://zenless.hoyoverse.com/zh-cn/
+- https://github.com/busyoGG/FetchData/tree/main/data/gacha/hsr （国服卡池日期；版本区间在下一版本开始前截止，最新版本不越过已公布结束时间）

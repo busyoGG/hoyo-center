@@ -156,6 +156,19 @@ func gachaTone(n int, dark bool) ui.Color {
 	}
 	return ui.Hex(hex)
 }
+func gachaRecordBackground(count int, known, dark bool) ui.Color {
+	if !known {
+		if dark {
+			return ui.Hex("#223044")
+		}
+		return ui.Hex("#E8EDF2")
+	}
+	alpha := float32(.14)
+	if !dark {
+		alpha = .11
+	}
+	return gachaTone(count, dark).Alpha(alpha)
+}
 func gachaBadge(c *ui.Context, text string, color ui.Color) {
 	ui.Text(c, text).FontSize(11).Bold().TextColor(color).Padding(3, 8).Radius(8).Background(color.Alpha(.12))
 }
@@ -195,10 +208,7 @@ func gachaMetric(c *ui.Context, label, value string, accent bool) {
 	if accent {
 		color = c.Theme().Accent
 	}
-	ui.Column(c).Grow(1).MinWidth(110).Gap(7).Padding(16).Radius(20).Background(c.Theme().Surface).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
-		ui.Text(c, value).FontSize(28).Bold().TextColor(color)
-	})
+	gachaChannelMetric(c, label, value, color)
 }
 
 var genshinArtNames = sync.OnceValue(func() map[string]string {
@@ -217,6 +227,9 @@ func (a *App) gachaRecord(c *ui.Context, rec, item account.Object, key string, m
 	}
 	count, known := gachaCount(rec, key)
 	tone := gachaTone(count, c.Theme().Dark)
+	if !known {
+		tone = c.Theme().TextMuted
+	}
 	icon := gachaIconURL(item)
 	if icon == "" {
 		icon = gachaIconURL(rec)
@@ -227,10 +240,7 @@ func (a *App) gachaRecord(c *ui.Context, rec, item account.Object, key string, m
 			icon = genshinArtNames()[name]
 		}
 	}
-	background := c.Theme().Surface
-	if game == "nap" {
-		background = tone.Alpha(.045)
-	}
+	background := gachaRecordBackground(count, known, c.Theme().Dark)
 	ui.Row(c).FillWidth().Gap(14).Padding(12, 14).Radius(18).Background(background).Children(func() {
 		ui.Box(c).Size(58, 58).Shrink(0).Radius(16).Clip().Background(tone.Alpha(.12)).Children(func() {
 			if img := a.gachaIcon(icon); img != nil {
@@ -256,6 +266,13 @@ func (a *App) gachaRecord(c *ui.Context, rec, item account.Object, key string, m
 				}
 				ui.Text(c, label).FontSize(17).Bold().TextColor(tone)
 			})
+			if stamp := accountText(rec["time"]); stamp != "—" {
+				label := stamp
+				if accountText(rec["time_source"]) == "imported-draw" {
+					label += " · 逐抽记录核对"
+				}
+				ui.Text(c, label).FontSize(11).TextColor(c.Theme().TextMuted)
+			}
 			ui.Box(c).FillWidth().Height(7).Radius(4).Background(tone.Alpha(.10)).Clip().Children(func() {
 				if known && count > 0 {
 					fraction := float32(count) / float32(max)
@@ -287,32 +304,25 @@ func zzzScale(kind int) int {
 }
 
 func (a *App) renderAccountZZZ(c *ui.Context, g *accountGameUI, snap *account.Snapshot) {
-	ui.Row(c).FillWidth().Gap(12).Children(func() {
-		zzzPullMetric(c, "累计调频", accountText(snap.Index["total_gacha_count"]), "官方统计", gachaAccent(c))
-		zzzPullMetric(c, "累计 S 级", accountText(snap.Index["total_s_count"]), "高稀有度信号", zzzRarityTone("4", c.Theme().Dark))
-	})
-	ui.Column(c).FillWidth().Gap(16).Padding(20).Radius(24).Background(c.Theme().Surface).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(4).Children(func() {
-				ui.Text(c, "频道统计").FontSize(18).Bold()
-				ui.Text(c, "选择频道，查看出 S 记录").FontSize(11).TextColor(c.Theme().TextMuted)
-			})
-			gachaBadge(c, "S 级历史", zzzRarityTone("4", c.Theme().Dark))
-		})
+	gachaOverview(c, "累计调频", accountText(snap.Index["total_gacha_count"]), "累计 S 级", accountText(snap.Index["total_s_count"]), "官方统计")
+	gachaPanel(c, func() {
+		gachaPanelTitle(c, "卡池统计", "选择卡池，查看高稀有度记录", "S 级历史")
 		if g.pool == "" {
 			g.pool = "2"
 		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			for _, p := range accountZZZPools {
-				key := strconv.Itoa(p.kind)
-				if ui.Button(c, p.name).Padding(9, 14).Radius(14).Selected(g.pool == key).Clicked() {
-					g.pool = key
-				}
-			}
-		})
+		keys, labels := []string{}, []string{}
+		for _, p := range accountZZZPools {
+			keys = append(keys, strconv.Itoa(p.kind))
+			labels = append(labels, p.name)
+		}
+		gachaPoolTabs(c, &g.pool, keys, labels)
 		selected, _ := strconv.Atoi(g.pool)
+		progress := []string{}
 		for _, stat := range accountObjects(snap.Index["type_stats"]) {
 			if kind, _ := account.ZZZPoolType(stat["gacha_type"]); kind == selected {
+				if n, ok := gachaCount(stat, "next_s_cur_times"); ok {
+					progress = append(progress, strconv.Itoa(n))
+				}
 				ui.Row(c).FillWidth().Gap(10).Wrap().Children(func() {
 					gachaChannelMetric(c, "频道调频", accountText(stat["total_count"]), gachaAccent(c))
 					gachaChannelMetric(c, "S 级数量", accountText(stat["s_count"]), zzzRarityTone("4", c.Theme().Dark))
@@ -321,15 +331,8 @@ func (a *App) renderAccountZZZ(c *ui.Context, g *accountGameUI, snap *account.Sn
 				})
 			}
 		}
-		ui.Row(c).Gap(10).Wrap().Children(func() {
-			ui.Text(c, "出 S 抽数").FontSize(12).TextColor(c.Theme().TextMuted)
-			for _, v := range []struct {
-				n    int
-				text string
-			}{{1, "1–39"}, {40, "40–64"}, {65, "65–79"}, {80, "80+"}} {
-				gachaBadge(c, v.text, gachaTone(v.n, c.Theme().Dark))
-			}
-		})
+		gachaCurrentProgress(c, progress, "官方频道进度")
+		gachaCountLegend(c, "出 S 抽数")
 		count := 0
 		for _, pool := range snap.Pools {
 			kind, _ := account.ZZZPoolType(pool["gacha_type"])
@@ -338,11 +341,14 @@ func (a *App) renderAccountZZZ(c *ui.Context, g *accountGameUI, snap *account.Sn
 			}
 			count++
 			ui.Column(c).FillWidth().Gap(10).MarginTop(8).Children(func() {
-				ui.Row(c).Gap(9).Children(func() {
-					ui.Text(c, accountText(pool["version"])+" 版本").FontSize(17).Bold()
+				ui.Row(c).FillWidth().Gap(9).Wrap().AlignItems(ui.Center).Children(func() {
+					version := accountText(pool["version"])
+					label := version + " 版本"
+					if name := account.GachaVersionName("nap", version); name != "" {
+						label += " · " + name
+					}
+					ui.Text(c, label).FontSize(17).Bold().Wrap()
 					gachaBadge(c, accountPoolState(pool["gacha_state"]), c.Theme().TextMuted)
-					ui.Spacer(c)
-					ui.Text(c, "距上次 S 级 · "+accountText(pool["next_s_cur_times"])+" 抽").FontSize(12).TextColor(c.Theme().TextMuted)
 				})
 				records := 0
 				for _, rec := range accountObjects(pool["cur_records"]) {
@@ -354,12 +360,12 @@ func (a *App) renderAccountZZZ(c *ui.Context, g *accountGameUI, snap *account.Sn
 					a.gachaRecord(c, rec, zzzRecordItem(pool, rec), "count", zzzScale(selected), "nap")
 				}
 				if records == 0 {
-					ui.Text(c, "暂无 S 级记录").TextColor(c.Theme().TextMuted)
+					gachaEmpty(c, "暂无 S 级记录")
 				}
 			})
 		}
 		if count == 0 {
-			ui.Text(c, "暂无该频道的官方卡池记录。").TextColor(c.Theme().TextMuted)
+			gachaEmpty(c, "暂无该频道的官方卡池记录。")
 		}
 	})
 }

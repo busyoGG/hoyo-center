@@ -66,3 +66,21 @@ func GenshinUP(kind, region string, row Object) (up, known bool) {
 	}
 	return false, false
 }
+
+// GenshinWishVersion uses the checked-in CN schedule, not the host timezone.
+// Gaps, unknown dates and unsupported regions remain explicitly unassigned.
+func GenshinWishVersion(region string, row Object) (string, bool) {
+	if region != "cn_gf01" && region != "cn_qd01" {
+		return "", false
+	}
+	timestamp := text(row["time"])
+	if _, err := time.Parse("2006-01-02 15:04:05", timestamp); err != nil {
+		return "", false
+	}
+	for _, period := range genshinBanners {
+		if timestamp >= period.From && timestamp <= period.To {
+			return period.Version, true
+		}
+	}
+	return "", false
+}

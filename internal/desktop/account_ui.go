@@ -1016,66 +1016,79 @@ func (a *App) renderAccountStar(c *ui.Context, g *accountGameUI, snap *account.S
 	}
 	// index/brief field names can evolve; display only explicit official fields,
 	// never derive totals by expanding five-star intervals into fictional pulls.
-	ui.Row(c).FillWidth().Gap(12).Children(func() {
-		gachaMetric(c, "累计跃迁", accountValue(snap.Index, "total_gacha_count", "total_gacha_num", "total_count", "total_gacha", "total_num"), false)
-		gachaMetric(c, "五星数量", accountValue(snap.Index, "total_five_star_count", "total_five_star_num", "five_star_count", "five_star_num"), true)
-	})
-	ui.Row(c).Gap(6).Wrap().Children(func() {
-		for i, kind := range kinds {
-			if ui.Button(c, accountStarNames[i]).Selected(g.pool == kind).Clicked() {
-				g.pool = kind
+	gachaOverview(c, "累计跃迁", accountValue(snap.Index, "total_gacha_count", "total_gacha_num", "total_count", "total_gacha", "total_num"), "五星数量", accountValue(snap.Index, "total_five_star_count", "total_five_star_num", "five_star_count", "five_star_num"), "官方统计")
+	gachaPanel(c, func() {
+		gachaPanelTitle(c, "卡池统计", "选择卡池，查看高稀有度记录", "五星历史")
+		gachaPoolTabs(c, &g.pool, kinds, accountStarNames)
+		var selected *account.StarPool
+		for i := range snap.StarPools {
+			if snap.StarPools[i].Type == g.pool {
+				selected = &snap.StarPools[i]
+				break
 			}
 		}
-	})
-	var selected *account.StarPool
-	for i := range snap.StarPools {
-		if snap.StarPools[i].Type == g.pool {
-			selected = &snap.StarPools[i]
-			break
+		if selected == nil {
+			gachaEmpty(c, "暂无该池的官方快照。历史可能不完整。")
+			return
 		}
-	}
-	if selected == nil {
-		ui.Text(c, "暂无该池的官方快照。历史可能不完整。")
-		return
-	}
-	pool := selected
-	if !pool.Complete {
-		ui.Text(c, "同步未完成").FontSize(12).TextColor(c.Theme().TextMuted)
-	}
-	cards := accountObjects(pool.Stat["cards"])
-	if len(cards) == 0 {
-		ui.Text(c, "暂无卡池汇总")
-	}
-	for _, card := range cards {
-		ui.Column(c).Gap(6).Padding(12).Children(func() {
-			ui.Text(c, accountValue(card, "pool_name", "name")+" · 版本 "+accountText(card["version"])).FontSize(16)
-			accountMetrics(c, card, "跃迁次数", "total_count", "UP 数量", "up_count")
-			if item := accountObject(card["up_item"]); item != nil {
-				ui.Text(c, "UP："+accountValue(item, "name"))
+		pool := selected
+		if !pool.Complete {
+			ui.Text(c, "同步未完成").FontSize(12).TextColor(c.Theme().TextMuted)
+		}
+		cards := accountObjects(pool.Stat["cards"])
+		if len(cards) == 0 {
+			gachaEmpty(c, "暂无卡池汇总")
+		}
+		if len(cards) > 0 {
+			ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
+				gachaChannelMetric(c, "跃迁次数", gachaCardTotal(cards, "total_count"), gachaAccent(c))
+				gachaChannelMetric(c, "UP 数量", gachaCardTotal(cards, "up_count"), zzzRarityTone("3", c.Theme().Dark))
+				gachaChannelMetric(c, "已保存五星", fmt.Sprint(len(pool.FiveStar)), gachaGold(c))
+			})
+			ui.Text(c, "次数与 UP 数量为已返回卡池汇总；五星条数为本机保存记录。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+		}
+		progress := []string{}
+		for _, row := range pool.Progress {
+			if n, ok := gachaCount(row, "gacha_count"); ok {
+				progress = append(progress, fmt.Sprint(n))
 			}
-		})
-	}
-	ui.Text(c, "当前进度").FontSize(16)
-	if len(pool.Progress) == 0 {
-		ui.Text(c, "暂无当前进度")
-	}
-	for _, row := range pool.Progress {
-		ui.Text(c, "当前记录进度 "+accountText(row["gacha_count"])+" 抽")
-	}
-	ui.Text(c, fmt.Sprintf("官方五星记录 · 本机保存 %d 条", len(pool.FiveStar))).FontSize(17)
-	if len(pool.FiveStar) == 0 {
-		ui.Text(c, "暂无五星记录")
-	}
-	for _, row := range pool.FiveStar {
-		item := accountObject(row["item"])
-		if len(item) == 0 {
-			continue
+		}
+		gachaCurrentProgress(c, progress, "官方当前记录进度")
+		gachaCountLegend(c, "出五星抽数")
+		ui.Text(c, fmt.Sprintf("官方五星记录 · 本机保存 %d 条", len(pool.FiveStar))).FontSize(17).Bold()
+		if len(pool.FiveStar) == 0 && len(cards) == 0 {
+			gachaEmpty(c, "暂无五星记录")
 		}
 		scale := 90
 		if g.pool == "GachaType_EquipmentUp" || g.pool == "GachaType_CollabEquipmentUp" {
 			scale = 80
 		}
-		a.gachaRecord(c, row, item, "gacha_count", scale, "hkrpg")
-	}
-	// No timestamps are inferred from record IDs, version numbers or intervals.
+		for _, group := range starVersionGroups(account.StarRailRecordsWithTimes(snap, pool), cards, snap.Role.Region) {
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				gachaVersionHeading(c, "hkrpg", group.version)
+				for _, card := range group.cards {
+					ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, accountValue(card, "pool_name", "name")).FontSize(14).Bold().Wrap()
+						gachaBadge(c, "跃迁 "+accountText(card["total_count"])+" 抽", gachaAccent(c))
+						gachaBadge(c, "UP "+accountText(card["up_count"]), gachaGold(c))
+						if item := accountObject(card["up_item"]); item != nil {
+							gachaBadge(c, "UP："+accountValue(item, "name"), gachaGold(c))
+						}
+					})
+				}
+				if group.version == "" {
+					ui.Text(c, "这些记录暂无可核对的时间或版本。可导入含时间的 UIGF 逐抽记录，按抽卡 ID 与物品核对后补齐；不会根据角色或汇总猜测。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+				}
+				if len(group.rows) == 0 {
+					ui.Text(c, "该版本仅有卡池汇总，暂无能确认归属的五星明细。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+				}
+				for _, row := range group.rows {
+					if item := accountObject(row["item"]); len(item) > 0 {
+						a.gachaRecord(c, row, item, "gacha_count", scale, "hkrpg")
+					}
+				}
+			})
+		}
+		// No timestamps are inferred from record IDs, version numbers or intervals.
+	})
 }

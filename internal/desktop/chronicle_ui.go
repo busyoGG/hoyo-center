@@ -97,6 +97,10 @@ func (a *App) selectChronicleRole(code string) {
 	snap, e := a.chronicleStore().Load(aid, r, v.section(), v.previous && v.tab == "battle")
 	if e == nil {
 		v.cache[key] = snap
+		// Refresh old artwork-free snapshots once, retaining cached content.
+		if snap.Section == "calendar" && snap.CalendarArtVersion < 1 {
+			a.refreshChronicle(code)
+		}
 	} else if !errors.Is(e, account.ErrNotFound) {
 		v.messages[key] = "本机快照无法读取；可手动刷新，未覆盖旧文件。"
 	}

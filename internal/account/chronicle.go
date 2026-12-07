@@ -54,15 +54,16 @@ type BattleSeason struct {
 	Stages                     []BattleStage
 }
 type Chronicle struct {
-	Version   int
-	AccountID string
-	Role      Role
-	Section   string
-	Previous  bool
-	Updated   int64
-	Notice    string
-	Items     []CalendarItem
-	Seasons   []BattleSeason
+	Version            int
+	CalendarArtVersion int
+	AccountID          string
+	Role               Role
+	Section            string
+	Previous           bool
+	Updated            int64
+	Notice             string
+	Items              []CalendarItem
+	Seasons            []BattleSeason
 }
 type BattleMode struct {
 	Key, Name   string
@@ -209,6 +210,7 @@ func (c *Client) FetchChronicle(ctx context.Context, web *Credential, s *Session
 			}
 		}
 		out.Items, e = parseCalendar(r.GameBiz, d)
+		out.CalendarArtVersion = 1
 		if e != nil {
 			return nil, e
 		}
