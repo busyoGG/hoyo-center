@@ -12,6 +12,7 @@ import (
 func TestShaderPageNapComputeRouteReadyWithoutEnable(t *testing.T) {
 	a := fixtureApp(t)
 	a.shaderGame = "nap"
+	a.shaderState("nap").advanced = true
 	p := a.shaderState("nap")
 	p.archive = "/fixture/roots"
 	p.probe = "/fixture/compile_compute.exe"
@@ -51,6 +52,7 @@ func TestShaderPageNapComputeRouteReadyWithoutEnable(t *testing.T) {
 func TestShaderPageNapGraphicsRouteOffersActivationWithCoverageNote(t *testing.T) {
 	a := fixtureApp(t)
 	a.shaderGame = "nap"
+	a.shaderState("nap").advanced = true
 	p := a.shaderState("nap")
 	p.archive = "/fixture/graphics"
 	p.probe = "/fixture/compile_graphics.exe"
@@ -80,6 +82,7 @@ func TestShaderPageNapGraphicsRouteOffersActivationWithCoverageNote(t *testing.T
 func TestShaderPageNapDX11Route(t *testing.T) {
 	a := fixtureApp(t)
 	a.shaderGame = "nap"
+	a.shaderState("nap").advanced = true
 	p := a.shaderState("nap")
 	p.archive = "/fixture/dx11"
 	p.probe = "/fixture/compile_pairs.exe"

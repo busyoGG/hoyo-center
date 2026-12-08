@@ -15,6 +15,7 @@ func TestNapDX12DisablesPrecompile(t *testing.T) {
 	s.profiles["nap"] = []launch.Profile{profile}
 	s.defaults["nap"] = profile.ID
 	a.shaderGame = "nap"
+	a.shaderState("nap").advanced = true
 	p := a.shaderState("nap")
 	p.result = shader.Result{State: "ready", Identity: shader.Identity{Game: "nap", Backend: shader.D3D11Backend}}
 	tt := ui.NewTester(func(c *ui.Context) { a.renderShader(c, "nap") }, 1100, 1400)

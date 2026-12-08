@@ -12,6 +12,7 @@ func TestShaderPageProgressCancellationScope(t *testing.T) {
 	a := fixtureApp(t)
 	a.shaderGame = "bh3"
 	p := a.shaderState("bh3")
+	p.advanced = true
 	task, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	other, stopOther := context.WithCancel(context.Background())

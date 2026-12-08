@@ -25,6 +25,7 @@ type shaderPage struct {
 	published       []shader.Result
 	catalogueLoaded bool
 	scroll          ui.ScrollState
+	advanced        bool
 }
 
 func (a *App) shaderState(code string) *shaderPage {
@@ -80,7 +81,9 @@ func (a *App) shaderPrecompileBlocked(code string) bool {
 
 const napDX12PrecompileDisabled = "绝区零当前使用 DX12，已禁用着色器预编译；请在启动设置中关闭 DX12 后使用。"
 
-func (a *App) startShader(code string) {
+func (a *App) startShader(code string) { a.startShaderBuild(code, false) }
+
+func (a *App) startShaderBuild(code string, automatic bool) {
 	if a.shaderPrecompileBlocked(code) {
 		a.shaderState(code).message = napDX12PrecompileDisabled
 		return
@@ -110,35 +113,51 @@ func (a *App) startShader(code string) {
 		p.message = "未读取到本机游戏版本"
 		return
 	}
-	if p.archive == "" || p.probe == "" {
+	if !automatic && (p.archive == "" || p.probe == "") {
 		p.message = "请先选择阶段归档和预热工具"
 		return
 	}
 	o := shader.Options{Game: code, Archive: p.archive, Probe: p.probe, GameVersion: g.Version, Tool: profile.Method.Tool, CacheRoot: apppaths.Path("shaders"), DataRoot: filepath.Join(apppaths.Data(), "shaders")}
 	p.lastOptions = o
+	gameDir := g.Dir
 	ctx, cancel := context.WithCancel(a.ctx)
 	p.cancel = cancel
 	p.busy = true
 	p.message = "正在核对任务输入"
 	p.result = shader.Result{}
+	p.confirmEnable = false
+	p.progress = shader.Progress{Phase: "准备构建"}
 	a.tasks.Add(1)
 	go func() {
 		defer a.tasks.Done()
 		defer cancel()
+		progress := func(progress shader.Progress) { a.Update(func() { p.progress = progress }) }
 		driver, e := shader.DriverIdentity(ctx)
 		o.Driver = driver
+		if e == nil && automatic {
+			inputs, err := shader.PrepareFirstBuild(ctx, shader.FirstBuildOptions{Game: code, GameVersion: o.GameVersion, GameDir: gameDir, Root: apppaths.Path("shaders", "first-build")}, progress)
+			e = err
+			if e == nil {
+				o.Archive, o.Probe = inputs.Archive, inputs.Probe
+			}
+		}
 		var result shader.Result
 		if e == nil {
-			result, e = shader.Run(ctx, o, func(progress shader.Progress) { a.Update(func() { p.progress = progress }) })
+			result, e = shader.Run(ctx, o, progress)
 		}
 		a.Update(func() {
 			p.busy = false
 			p.cancel = nil
 			p.result = result
+			p.lastOptions = o
+			if automatic && o.Archive != "" && o.Probe != "" {
+				p.archive, p.probe = o.Archive, o.Probe
+			}
 			if e != nil {
 				p.message = e.Error()
 			} else {
 				p.message = "只读缓存验证通过 · 尚未启用到游戏"
+				p.catalogueLoaded = false
 			}
 		})
 	}()
@@ -241,28 +260,28 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 				}
 				ui.Text(c, "独立任务 · 保留现有缓存路径").FontSize(13).TextColor(c.Theme().TextMuted)
 				ui.Column(c).Padding(16).Radius(18).Background(c.Theme().Surface).Gap(10).Children(func() {
-					ui.Text(c, "当前为实验任务：需要已提取的 DXBC 与阶段归档，不代表全游戏管线覆盖。").FontSize(13)
-					if code == "nap" {
-						ui.Text(c, "DX11：含 backend.json 的资源归档走 compile_pairs.exe，不依赖游玩录制；仅对明确的 DX11 方案启用。D3D12：含 roots.json 的归档走计算 PSO（compile_compute.exe），仅计算库不可启用；含 graphics.json 的归档走图形 PSO（compile_graphics.exe），已覆盖抓取到的管线，未抓取的管线保持未覆盖。").FontSize(13)
+					ui.Text(c, "一键预热").FontSize(18).Bold()
+					ui.Text(c, "首次使用也无需手动准备归档或工具").FontSize(12).TextColor(c.Theme().TextMuted)
+					ui.Text(c, "识别本机资源 → 自动准备工具 → 提取 → 构建 → 验证").FontSize(13).TextColor(c.Theme().TextMuted).Wrap()
+					ui.Text(c, "工具仅下载到应用缓存，不安装系统包，不修改游戏文件。构建完成后需单独启用；资源预热不代表所有运行时管线状态已覆盖。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+					if ui.PrimaryButton(c, "一键构建并验证").Disabled(a.shaderPrecompileBlocked(code) || p.busy || p.picking).Clicked() {
+						a.startShaderBuild(code, true)
 					}
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						if featureButton(c, "选择阶段归档…").Disabled(p.busy || p.picking).Clicked() {
-							p.confirmEnable = false
-							a.pickShaderPath(code, true)
+					if p.busy {
+						ui.Text(c, fmt.Sprintf("%s · %d / %d", p.progress.Phase, p.progress.Done, p.progress.Total)).FontSize(14)
+					}
+					if p.busy && p.cancel != nil {
+						if featureButton(c, "取消任务").Clicked() && p.cancel != nil {
+							p.cancel()
 						}
-						ui.Text(c, p.archive).FontSize(12)
-					})
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						if featureButton(c, "选择预热工具…").Disabled(p.busy || p.picking).Clicked() {
-							p.confirmEnable = false
-							a.pickShaderPath(code, false)
-						}
-						ui.Text(c, p.probe).FontSize(12)
-					})
+					}
+					if p.message != "" {
+						ui.Text(c, p.message).FontSize(13).Wrap()
+					}
+				})
+				ui.Column(c).Padding(16).Radius(18).Background(c.Theme().Surface).Gap(10).Children(func() {
+					ui.Text(c, "已发布库").FontSize(18).Bold()
 					ui.Row(c).Gap(8).Children(func() {
-						if ui.PrimaryButton(c, "构建并验证").Disabled(a.shaderPrecompileBlocked(code) || p.busy || p.picking).Clicked() {
-							a.startShader(code)
-						}
 						if p.result.State == "ready" {
 							if featureButton(c, "检查缓存状态").Disabled(p.busy || p.picking).Clicked() {
 								a.checkShader(code)
@@ -284,18 +303,7 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 						if shaderBackendActivatable(code, p.result.Identity.Backend) && featureButton(c, "停用当前方案").Disabled(p.busy || p.picking).Clicked() {
 							a.disableShader(code)
 						}
-						if p.busy && p.cancel != nil {
-							if featureButton(c, "取消任务").Clicked() && p.cancel != nil {
-								p.cancel()
-							}
-						}
 					})
-					if p.busy {
-						ui.Text(c, fmt.Sprintf("%s · %d / %d", p.progress.Phase, p.progress.Done, p.progress.Total)).FontSize(14)
-					}
-					if p.message != "" {
-						ui.Text(c, p.message).FontSize(13)
-					}
 					if featureButton(c, "刷新已发布任务").Disabled(p.busy || p.picking).Clicked() {
 						a.refreshShaderLibraries(code)
 					}
@@ -315,7 +323,41 @@ func (a *App) renderShader(c *ui.Context, code string) bool {
 						}
 					}
 					if p.result.Directory != "" {
-						ui.Text(c, "任务记录："+p.result.Directory).FontSize(12).TextColor(c.Theme().TextMuted)
+						ui.Text(c, "任务记录："+p.result.Directory).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+					}
+				})
+				ui.Column(c).Padding(16).Radius(18).Background(c.Theme().Surface).Gap(10).Children(func() {
+					advancedLabel := "高级选项 ›"
+					if p.advanced {
+						advancedLabel = "高级选项 ‹"
+					}
+					if featureButton(c, advancedLabel).Disabled(p.busy || p.picking).Clicked() {
+						p.advanced = !p.advanced
+					}
+					if p.advanced {
+						ui.Text(c, "仅用于导入外部归档或调试；一键构建无需设置这些路径。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+						if code == "nap" {
+							ui.Text(c, "DX11：含 backend.json 的资源归档走 compile_pairs.exe，不依赖游玩录制；仅对明确的 DX11 方案启用。D3D12：含 roots.json 的归档走计算 PSO（compile_compute.exe），仅计算库不可启用；含 graphics.json 的归档走图形 PSO（compile_graphics.exe），已覆盖抓取到的管线，未抓取的管线保持未覆盖。").FontSize(13)
+						}
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							if featureButton(c, "选择阶段归档…").Disabled(p.busy || p.picking).Clicked() {
+								p.confirmEnable = false
+								a.pickShaderPath(code, true)
+							}
+							ui.Text(c, p.archive).FontSize(12)
+						})
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							if featureButton(c, "选择预热工具…").Disabled(p.busy || p.picking).Clicked() {
+								p.confirmEnable = false
+								a.pickShaderPath(code, false)
+							}
+							ui.Text(c, p.probe).FontSize(12)
+						})
+						ui.Row(c).Gap(8).Children(func() {
+							if ui.PrimaryButton(c, "构建并验证").Disabled(a.shaderPrecompileBlocked(code) || p.busy || p.picking).Clicked() {
+								a.startShader(code)
+							}
+						})
 					}
 				})
 			})

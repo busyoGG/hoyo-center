@@ -29,6 +29,42 @@ func TestShaderPageCatalogueAndReturn(t *testing.T) {
 			t.Fatal("missing", s)
 		}
 	}
+	if tt.HasText("选择阶段归档…") || tt.HasText("选择预热工具…") {
+		t.Fatal("manual inputs should be collapsed by default")
+	}
+	if e := tt.Click("高级选项 ›"); e != nil {
+		t.Fatal(e)
+	}
+	if !tt.HasText("选择阶段归档…") || !tt.HasText("选择预热工具…") {
+		t.Fatal("advanced options should expose manual inputs")
+	}
+	if e := tt.Click("高级选项 ‹"); e != nil {
+		t.Fatal(e)
+	}
+	if path := os.Getenv("HOYO_SHADER_PREVIEW"); path != "" {
+		for _, mode := range []string{"light", "dark"} {
+			a.theme.Mode = mode
+			for _, width := range []int{1100, 620} {
+				preview := ui.NewTester(func(c *ui.Context) {
+					a.colors(c)
+					ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { a.renderShader(c, "hkrpg") })
+				}, width, 1000)
+				suffix := ""
+				if width == 620 {
+					suffix = "-narrow"
+				}
+				f, e := os.Create(path + "-" + mode + suffix + ".png")
+				if e != nil {
+					t.Fatal(e)
+				}
+				e = png.Encode(f, preview.Image())
+				f.Close()
+				if e != nil {
+					t.Fatal(e)
+				}
+			}
+		}
+	}
 	if e := tt.Click(label); e != nil {
 		t.Fatal(e)
 	}
@@ -41,21 +77,6 @@ func TestShaderPageCatalogueAndReturn(t *testing.T) {
 	if p.busy || !tt.HasText("未找到该库的阶段归档；请选择对应归档后重试") {
 		t.Fatal("missing inputs should not start task")
 	}
-	if path := os.Getenv("HOYO_SHADER_PREVIEW"); path != "" {
-		for _, mode := range []string{"light", "dark"} {
-			a.theme.Mode = mode
-			tt.Frame()
-			f, e := os.Create(path + "-" + mode + ".png")
-			if e != nil {
-				t.Fatal(e)
-			}
-			e = png.Encode(f, tt.Image())
-			f.Close()
-			if e != nil {
-				t.Fatal(e)
-			}
-		}
-	}
 	if e := tt.Click("‹ 返回游戏详情"); e != nil {
 		t.Fatal(e)
 	}
@@ -66,6 +87,7 @@ func TestShaderPageCatalogueAndReturn(t *testing.T) {
 func TestShaderPageD3D12ComputeScope(t *testing.T) {
 	a := fixtureApp(t)
 	a.shaderGame = "nap"
+	a.shaderState("nap").advanced = true
 	tt := ui.NewTester(func(c *ui.Context) { a.renderShader(c, "nap") }, 1100, 1000)
 	if !tt.HasText("含 roots.json 的归档走计算 PSO") {
 		t.Fatal("missing D3D12 state")
