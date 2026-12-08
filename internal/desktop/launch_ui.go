@@ -25,27 +25,29 @@ var launchUIs = map[*App]*launchUIState{}
 var launchGames = []string{"hk4e", "hkrpg", "nap", "bh3", "hyg"}
 
 type launchUIState struct {
-	manager        *launch.Manager
-	known          map[string]bool
-	revision       map[string]uint64
-	ready, polling bool
-	pending        map[string]bool
-	sessions       map[string]*launch.Session
-	profiles       map[string][]launch.Profile
-	defaults       map[string]string
-	errors         map[string]string
-	message        map[string]string
-	confirming     map[string]bool
-	editors        map[string]*launchEditor
-	logs           map[string]*launchLog
-	calendars      map[string]*playtimeCalendar
-	playtimeGame   string
-	theme          ui.Theme
-	done           chan struct{}
+	manager         *launch.Manager
+	known           map[string]bool
+	revision        map[string]uint64
+	ready, polling  bool
+	pending         map[string]bool
+	sessions        map[string]*launch.Session
+	profiles        map[string][]launch.Profile
+	defaults        map[string]string
+	errors          map[string]string
+	message         map[string]string
+	confirming      map[string]bool
+	editors         map[string]*launchEditor
+	shortcuts       map[string]*launchShortcutDialog
+	shortcutOpening map[string]bool
+	logs            map[string]*launchLog
+	calendars       map[string]*playtimeCalendar
+	playtimeGame    string
+	theme           ui.Theme
+	done            chan struct{}
 }
 
 func newLaunchUIState() *launchUIState {
-	return &launchUIState{known: map[string]bool{}, revision: map[string]uint64{}, pending: map[string]bool{}, sessions: map[string]*launch.Session{}, profiles: map[string][]launch.Profile{}, defaults: map[string]string{}, errors: map[string]string{}, message: map[string]string{}, confirming: map[string]bool{}, editors: map[string]*launchEditor{}, logs: map[string]*launchLog{}, calendars: map[string]*playtimeCalendar{}, theme: *ui.DarkTheme(), done: make(chan struct{})}
+	return &launchUIState{known: map[string]bool{}, revision: map[string]uint64{}, pending: map[string]bool{}, sessions: map[string]*launch.Session{}, profiles: map[string][]launch.Profile{}, defaults: map[string]string{}, errors: map[string]string{}, message: map[string]string{}, confirming: map[string]bool{}, editors: map[string]*launchEditor{}, shortcuts: map[string]*launchShortcutDialog{}, shortcutOpening: map[string]bool{}, logs: map[string]*launchLog{}, calendars: map[string]*playtimeCalendar{}, theme: *ui.DarkTheme(), done: make(chan struct{})}
 }
 
 func (a *App) initLaunch() {
@@ -289,6 +291,9 @@ func (a *App) renderLaunch(c *ui.Context, code string) {
 			launchProfileSelect(c, &selected, s.profiles[code], false)
 			if selected != s.defaults[code] {
 				a.setLaunchDefault(code, selected)
+			}
+			if featureButton(c, "创建快捷方式").Height(44).Padding(10, 12).Radius(18).Disabled(!s.ready || s.manager == nil || s.pending[code] || s.shortcutOpening[code] || a.maintenance || a.restartRequired).Clicked() {
+				a.openLaunchShortcuts(code)
 			}
 			if launchIconButton(c, "settings", "启动设置").Clicked() {
 				a.openLaunchEditor(code)
@@ -1169,7 +1174,8 @@ func (e *launchEditor) applyImport(preview launch.ImportPreview, name string) {
 }
 
 type launchShortcutDialog struct {
-	editor                        *launchEditor
+	app                           *App
+	game                          string
 	win                           *mygo.Window
 	previewRevision               uint64
 	profiles                      []launch.Profile
@@ -1177,6 +1183,7 @@ type launchShortcutDialog struct {
 	menu, desktop, pending        bool
 	locations                     launch.Locations
 	executable, filename, message string
+	name, keywords                string
 }
 
 func (e *launchEditor) openShortcuts() {
@@ -1184,23 +1191,50 @@ func (e *launchEditor) openShortcuts() {
 		return
 	}
 	s := launchUIs[e.app]
-	if len(s.profiles[e.game]) == 0 {
+	if s == nil || len(s.profiles[e.game]) == 0 {
 		e.message = "请先保存一个启动方案，再创建快捷方式"
 		return
 	}
-	e.pending = true
+	e.app.openLaunchShortcuts(e.game)
+}
+
+func (a *App) openLaunchShortcuts(code string) {
+	s := launchUIs[a]
+	if s == nil || s.manager == nil || s.pending[code] || s.shortcutOpening[code] || a.maintenance || a.restartRequired {
+		return
+	}
+	if d := s.shortcuts[code]; d != nil {
+		d.win.Show()
+		d.win.Focus()
+		return
+	}
+	if len(s.profiles[code]) == 0 {
+		s.message[code] = "请先保存一个启动方案，再创建快捷方式"
+		a.openLaunchEditor(code)
+		return
+	}
+	s.shortcutOpening[code] = true
 	go func() {
 		locations := launch.DiscoverLocations()
 		executable, err := os.Executable()
-		e.app.Update(func() {
-			e.pending = false
-			if err != nil {
-				e.message = err.Error()
-				e.win.Invalidate()
+		a.Update(func() {
+			if launchUIs[a] != s {
 				return
 			}
-			d := &launchShortcutDialog{editor: e, profiles: append([]launch.Profile(nil), s.profiles[e.game]...), menu: true, locations: locations, executable: executable}
-			d.win = mygo.NewWindow(mygo.WindowOptions{Title: "创建游戏快捷方式", Width: 660, Height: 540, Content: ui.View(d.view)})
+			s.shortcutOpening[code] = false
+			if err != nil {
+				s.message[code] = err.Error()
+				return
+			}
+			d := &launchShortcutDialog{app: a, game: code, profiles: append([]launch.Profile(nil), s.profiles[code]...), menu: true, locations: locations, executable: executable}
+			d.keywords = strings.Join(launch.DefaultShortcutKeywords(code), ", ")
+			d.win = mygo.NewWindow(mygo.WindowOptions{Title: "创建游戏快捷方式", Width: 660, Height: 640, Content: ui.View(d.view)})
+			s.shortcuts[code] = d
+			d.win.OnClosed(func() {
+				if s.shortcuts[code] == d {
+					delete(s.shortcuts, code)
+				}
+			})
 			d.win.Focus()
 			d.preview()
 		})
@@ -1215,7 +1249,7 @@ func (d *launchShortcutDialog) spec() launch.Shortcut {
 			break
 		}
 	}
-	return launch.Shortcut{Game: d.editor.game, Profile: profile, Data: d.editor.app.Root, Executable: d.executable}
+	return launch.Shortcut{Game: d.game, Profile: profile, Data: d.app.Root, Executable: d.executable, DisplayName: d.name, Keywords: strings.FieldsFunc(d.keywords, func(r rune) bool { return r == ',' || r == '，' || r == ';' || r == '；' || r == '\n' || r == '\r' })}
 }
 func (d *launchShortcutDialog) preview() {
 	d.previewRevision++
@@ -1223,7 +1257,7 @@ func (d *launchShortcutDialog) preview() {
 	spec := d.spec()
 	go func() {
 		name, err := spec.Filename()
-		d.editor.app.Update(func() {
+		d.app.Update(func() {
 			if d.previewRevision != revision {
 				return
 			}
@@ -1249,7 +1283,7 @@ func (d *launchShortcutDialog) create() {
 	loc := d.locations
 	menu, desktop := d.menu, d.desktop
 	id := d.selected
-	m := launchUIs[d.editor.app].manager
+	m := launchUIs[d.app].manager
 	go func() {
 		message := ""
 		err := func() error {
@@ -1299,7 +1333,7 @@ func (d *launchShortcutDialog) create() {
 			message = strings.Join(lines, "\n")
 			return nil
 		}()
-		d.editor.app.Update(func() {
+		d.app.Update(func() {
 			d.pending = false
 			if err != nil {
 				d.message = err.Error()
@@ -1311,12 +1345,12 @@ func (d *launchShortcutDialog) create() {
 	}()
 }
 func (d *launchShortcutDialog) view(c *ui.Context) {
-	s := launchUIs[d.editor.app]
+	s := launchUIs[d.app]
 	if s == nil {
 		return
 	}
-	d.editor.app.colors(c)
-	ui.Column(c).Fill().Padding(24).Children(func() {
+	d.app.colors(c)
+	ui.Column(c).Fill().Background(c.Theme().Background).Padding(24).Children(func() {
 		desktopScroll(c, nil).Grow(1).Children(func() {
 			ui.Column(c).FillWidth().Gap(14).Disabled(d.pending).Children(func() {
 				ui.Text(c, "创建游戏快捷方式").FontSize(24)
@@ -1326,7 +1360,12 @@ func (d *launchShortcutDialog) view(c *ui.Context) {
 				if old != d.selected {
 					d.preview()
 				}
-				ui.Text(c, "名称："+d.spec().Name())
+				ui.Text(c, "快捷方式名称").FontSize(12).TextColor(c.Theme().TextMuted)
+				ui.TextInput(c, &d.name).Label("快捷方式名称").Placeholder(d.spec().Name()).FillWidth().Radius(10)
+				ui.Text(c, "留空使用游戏名；可改成“ys”或你习惯的名称。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+				ui.Text(c, "搜索关键词").FontSize(12).TextColor(c.Theme().TextMuted)
+				ui.TextInput(c, &d.keywords).Label("搜索关键词").Placeholder("例如：ys, 原神, genshin").FillWidth().Radius(10)
+				ui.Text(c, "多个关键词用逗号分隔；自动保留游戏名和常用缩写。支持关键词索引的应用菜单可按 ys 搜到原神。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
 				ui.Checkbox(c, &d.menu, "应用菜单")
 				ui.Text(c, filepath.Join(d.locations.Applications, d.filename)).FontSize(12)
 				if d.locations.Desktop != "" {

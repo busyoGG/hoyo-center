@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Shortcuts are an optional headless/backend API. Do not add a GUI shortcut entry.
+// Locations are the available application-menu, desktop and icon destinations.
 type Locations struct {
 	Applications string
 	Desktop      string
@@ -80,13 +80,18 @@ func desktopArgument(s string) string {
 }
 
 type Shortcut struct {
-	Game       string
-	Profile    *Profile
-	Data       string
-	Executable string
+	Game        string
+	Profile     *Profile
+	Data        string
+	Executable  string
+	DisplayName string
+	Keywords    []string
 }
 
 func (s Shortcut) Name() string {
+	if name := strings.TrimSpace(s.DisplayName); name != "" {
+		return name
+	}
 	name := s.Game
 	if g, ok := games[s.Game]; ok {
 		name = g[0]
@@ -95,6 +100,46 @@ func (s Shortcut) Name() string {
 		name += " — " + s.Profile.Name
 	}
 	return name
+}
+
+// DefaultShortcutKeywords keep common abbreviations searchable after renaming.
+func DefaultShortcutKeywords(game string) []string {
+	aliases := map[string][]string{
+		"hk4e":  {"ys", "genshin", "yuanshen"},
+		"hkrpg": {"xt", "xingtie", "hsr", "star rail"},
+		"nap":   {"jql", "zzz", "juequling"},
+		"bh3":   {"bh3", "benghuai3", "honkai"},
+		"hyg":   {"xbgd", "petit planet", "xingbugudi"},
+	}
+	result := []string{}
+	if g, ok := games[game]; ok {
+		result = append(result, g[0])
+	}
+	return append(result, aliases[game]...)
+}
+func (s Shortcut) keywords() (string, error) {
+	values := append(DefaultShortcutKeywords(s.Game), s.Keywords...)
+	seen := map[string]bool{}
+	out := []string{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if strings.ContainsAny(value, ";\n\r\x00") {
+			return "", fmt.Errorf("搜索关键词不能包含分号、换行或空字符")
+		}
+		key := strings.ToLower(value)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, desktopString(value))
+	}
+	if len(out) == 0 {
+		return "", nil
+	}
+	return strings.Join(out, ";") + ";", nil
 }
 func (s Shortcut) identity() (string, error) {
 	if e := validGame(s.Game); e != nil {
@@ -130,6 +175,13 @@ func (s Shortcut) Contents(icon string) (string, error) {
 	if e != nil {
 		return "", e
 	}
+	if strings.ContainsAny(s.Name(), "\n\r\x00") {
+		return "", fmt.Errorf("快捷方式名称不能包含换行或空字符")
+	}
+	keywords, e := s.keywords()
+	if e != nil {
+		return "", e
+	}
 	exe, e := canonical(s.Executable)
 	if e != nil {
 		return "", e
@@ -152,7 +204,7 @@ func (s Shortcut) Contents(icon string) (string, error) {
 	for i, v := range argv {
 		argv[i] = desktopArgument(v)
 	}
-	return fmt.Sprintf("[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\nTerminal=false\nCategories=Game;\nX-Hoyo-Center-Shortcut=%s\n", desktopString(s.Name()), strings.Join(argv, " "), desktopString(icon), id), nil
+	return fmt.Sprintf("[Desktop Entry]\nType=Application\nName=%s\nKeywords=%s\nExec=%s\nIcon=%s\nTerminal=false\nCategories=Game;\nX-Hoyo-Center-Shortcut=%s\n", desktopString(s.Name()), keywords, strings.Join(argv, " "), desktopString(icon), id), nil
 }
 
 type ShortcutResult struct {

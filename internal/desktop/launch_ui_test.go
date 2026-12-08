@@ -306,7 +306,7 @@ func TestLaunchShortcutBindingsAndOptionalDesktopTempOnly(t *testing.T) {
 	a, _ := launchFixture(t)
 	p := launch.ScriptProfile("hk4e")
 	p.Name = "固定方案"
-	d := &launchShortcutDialog{editor: &launchEditor{app: a, game: "hk4e"}, profiles: []launch.Profile{p}, executable: "/fixture/hoyo-center"}
+	d := &launchShortcutDialog{app: a, game: "hk4e", profiles: []launch.Profile{p}, executable: "/fixture/hoyo-center"}
 	if d.spec().Profile != nil {
 		t.Fatal("default shortcut froze profile")
 	}

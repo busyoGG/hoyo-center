@@ -8,6 +8,8 @@ import (
 // Functional symbols are vectors, not bundled game artwork. They remain legible offline.
 func featureKind(label string) string {
 	switch {
+	case strings.Contains(label, "快捷方式"):
+		return "external"
 	case strings.Contains(label, "Wiki") || strings.Contains(label, "词条") || strings.Contains(label, "百科"):
 		return "note"
 	case strings.Contains(label, "取消"):
@@ -92,6 +94,17 @@ func drawFeatureIcon(p *ui.Painter, r ui.Rect, kind string, tone ui.Color) {
 	line := func(a, b float32) { path.LineTo(x+a*s, y+b*s) }
 	circle := func(a, b, rad float32) { path.Circle(x+a*s, y+b*s, rad*s) }
 	switch kind {
+	case "external":
+		move(-2, -8)
+		line(-8, -8)
+		line(-8, 8)
+		line(8, 8)
+		line(8, 2)
+		move(0, 0)
+		line(8, -8)
+		move(1, -8)
+		line(8, -8)
+		line(8, -1)
 	case "broadcast":
 		move(-8, -5)
 		line(4, -5)
