@@ -19,6 +19,7 @@ func (e *VerificationRequired) Unwrap() error { return e.APIError }
 // Verification contains an official challenge, never serialized to disk.
 type Verification struct {
 	CaptchaID, RiskType string
+	Challenge, GT       string // geetest v3 fields (BH3, HYG)
 	request             *VerificationRequired
 	expires             time.Time
 }
@@ -41,7 +42,7 @@ func (e *VerificationRequired) headers(q url.Values, body []byte) (http.Header, 
 	return h, nil
 }
 func (c *Client) verificationEndpoint(e *VerificationRequired, verify bool) string {
-	if e.game == "2" {
+	if e.game == "1" || e.game == "2" || e.game == "10" {
 		host := c.recordHost
 		if host == "" {
 			host = "https://api-takumi-record.mihoyo.com"
@@ -68,7 +69,7 @@ func (c *Client) CreateVerification(ctx context.Context, e *VerificationRequired
 	if e.game == "2" {
 		q.Set("captcha_version", "v4")
 	} else {
-		q.Set("app_key", map[string]string{"6": "hkrpg_game_record", "8": "nap_game_record"}[e.game])
+		q.Set("app_key", map[string]string{"6": "hkrpg_game_record", "8": "game_record_zzz"}[e.game])
 	}
 	h, err := e.headers(q, nil)
 	if err != nil {
@@ -77,6 +78,15 @@ func (c *Client) CreateVerification(ctx context.Context, e *VerificationRequired
 	d, _, err := c.call(ctx, "创建官方验证", "GET", c.verificationEndpoint(e, false), q, nil, h)
 	if err != nil {
 		return nil, err
+	}
+	if e.game == "1" || e.game == "10" {
+		// BH3 and HYG return geetest v3 format (challenge + gt)
+		challenge := first(d, "challenge")
+		gt := first(d, "gt")
+		if challenge == "" || gt == "" {
+			return nil, ErrInvalidResponse
+		}
+		return &Verification{Challenge: challenge, GT: gt, request: e, expires: time.Now().Add(10 * time.Minute)}, nil
 	}
 	v4 := object(d["v4"])
 	id := first(v4, "captcha_id")
@@ -87,7 +97,8 @@ func (c *Client) CreateVerification(ctx context.Context, e *VerificationRequired
 }
 
 // A proof may be reused only inside this exact record-service/account/role scope.
-// Cookies and challenge values remain in memory and are never serialized.
+// A completed proof is persisted to the system keyring (never plaintext files);
+// the official service decides validity and rejects stale proofs with the gate.
 type verificationScope struct {
 	service, cookie, biz, region, uid string
 }
@@ -126,12 +137,18 @@ func (c *Client) CompleteVerification(ctx context.Context, v *Verification, a Ve
 		return nil, ErrInvalidResponse
 	}
 	e := v.request
-	p := Object{"v4": a}
-	if e.game == "2" {
-		p["captcha_version"] = "v4"
+	var p Object
+	if e.game == "1" || e.game == "10" {
+		// BH3 and HYG use v3 answer format
+		p = Object{"validate": a, "challenge": v.Challenge}
 	} else {
-		p["gt_version"] = "v4"
-		p["app_key"] = map[string]string{"6": "hkrpg_game_record", "8": "nap_game_record"}[e.game]
+		p = Object{"v4": a}
+		if e.game == "2" {
+			p["captcha_version"] = "v4"
+		} else {
+			p["gt_version"] = "v4"
+			p["app_key"] = map[string]string{"6": "hkrpg_game_record", "8": "game_record_zzz"}[e.game]
+		}
 	}
 	b, err := jsonBody(p)
 	if err != nil {
@@ -149,5 +166,18 @@ func (c *Client) CompleteVerification(ctx context.Context, v *Verification, a Ve
 	if challenge == "" {
 		return nil, ErrInvalidResponse
 	}
-	return context.WithValue(ctx, verificationContextKey{}, verificationProof{request: e, challenge: challenge, expires: time.Now().Add(5 * time.Minute)}), nil
+	proof := verificationProof{request: e, challenge: challenge, expires: time.Now().Add(5 * time.Minute)}
+	// Best effort: persist so the next official request can reuse it after a restart.
+	_ = c.SaveVerificationProof(proof)
+	return context.WithValue(ctx, verificationContextKey{}, proof), nil
+}
+
+// verificationProofFor returns the proof to attach for scope: the context proof
+// when valid and matching, otherwise the keyring-persisted proof when matching.
+// The official service decides validity; a rejected proof returns the 1034 gate.
+func (c *Client) verificationProofFor(ctx context.Context, scope verificationScope) (verificationProof, bool) {
+	if proof, ok := ctx.Value(verificationContextKey{}).(verificationProof); ok && proof.request != nil && time.Now().Before(proof.expires) && proof.request.scope == scope {
+		return proof, true
+	}
+	return c.persistedVerification(scope)
 }

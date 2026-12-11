@@ -6,10 +6,12 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,27 +20,38 @@ type verificationClient interface {
 	CompleteVerification(context.Context, *account.Verification, account.VerificationAnswer) (context.Context, error)
 }
 
-func (a *App) renderVerificationButton(c *ui.Context, code string, notes bool) {
+func (a *App) renderVerificationButton(code string, notes bool) {
+	c := ui.Current()
 	g := a.accountState().game(code)
-	if code == "nap" || code == "bh3" || code == "hyg" {
-		ui.Text(c, "本次访问受官方限制；该游戏的内置验证尚未核实，请在官方页面完成验证。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-		if ui.Button(c, "打开米游社官方页面").Clicked() {
+	if false { // All games now have built-in verification
+		ui.Text("本次访问受官方限制；该游戏的内置验证尚未核实，请在官方页面完成验证。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		ui.Button("打开米游社官方页面").OnClick(func() {
 			c.OpenURL(officialCommunityURL(code))
-		}
+		})
 		return
 	}
-	busy := g.chronicle.verificationBusy || g.chronicle.action.busy
+	s := a.accountState()
+	revision := g.chronicle.revisionSignal()
 	if notes {
-		busy = g.notes.verificationBusy || g.notes.action.busy
+		revision = g.notes.revisionSignal()
 	}
-	label := "完成官方验证"
-	if busy {
-		label = "等待官方验证…"
+	busy := func() bool {
+		_ = revision.Get()
+		_ = s.revisionSignal().Get()
+		if notes {
+			return g.notes.verificationBusy || g.notes.action.busy
+		}
+		return g.chronicle.verificationBusy || g.chronicle.action.busy
 	}
-	if ui.Button(c, label).Padding(9, 14).Radius(12).Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent).Disabled(busy || a.accountState().authBlocked()).Clicked() {
+	ui.Button(func() string {
+		if busy() {
+			return "等待官方验证…"
+		}
+		return "完成官方验证"
+	}).Style(style.Padding(9, 14), style.Radius(12), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)).Disabled(func() bool { return busy() || s.authBlocked() }).OnClick(func() {
 		a.startVerification(code, notes)
-	}
-	ui.Text(c, "弹出官方验证码，请手动完成；成功后仅重试本次查询一次。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+	})
+	ui.Text("弹出官方验证码，请手动完成；成功后仅重试本次查询一次。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 }
 func (a *App) startVerification(code string, notes bool) {
 	s := a.accountState()
@@ -74,15 +87,19 @@ func (a *App) startVerification(code string, notes bool) {
 	setBusy := func(b bool) {
 		if notes {
 			g.notes.verificationBusy = b
+			g.notes.changed()
 		} else {
 			g.chronicle.verificationBusy = b
+			g.chronicle.changed()
 		}
 	}
 	message := func(m string) {
 		if notes {
 			g.notes.message = m
+			g.notes.changed()
 		} else {
 			g.chronicle.messages[key] = m
+			g.chronicle.changed()
 		}
 	}
 
@@ -180,7 +197,14 @@ func (a *App) runOfficialVerification(ctx context.Context, cancel context.Cancel
 					return
 				}
 				running = true
-				config, _ := json.Marshal(map[string]string{"captchaId": challenge.CaptchaID, "riskType": challenge.RiskType, "language": "zho", "product": "bind"})
+				var config []byte
+				if challenge.GT != "" {
+					// geetest v3 (BH3, HYG)
+					config, _ = json.Marshal(map[string]any{"gt": challenge.GT, "challenge": challenge.Challenge, "product": "bind", "offline": false, "new_captcha": true})
+				} else {
+					// geetest v4 (Genshin, HSR, ZZZ)
+					config, _ = json.Marshal(map[string]string{"captchaId": challenge.CaptchaID, "riskType": challenge.RiskType, "language": "zho", "product": "bind"})
+				}
 				script := verificationScript(string(config))
 				go func() {
 					raw, err := page.EvalContext(ctx, script)
@@ -243,13 +267,21 @@ func (a *App) runOfficialVerification(ctx context.Context, cancel context.Cancel
 const verificationHTML = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://act.mihoyo.com https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; connect-src https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; img-src https: data: blob:; style-src 'unsafe-inline' https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; frame-src https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com"><style>html,body{width:100%;height:100%;overflow:hidden}body{font:13px system-ui;background:#f6f7fb;color:#252938;margin:0}#status{box-sizing:border-box;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;padding:24px;text-align:center;color:#656e80;line-height:1.6}.geetest_box .geetest_header .geetest_title,.geetest_box .geetest_subitem{animation:none!important;-webkit-animation:none!important;opacity:1!important;transform:none!important}</style><p id="status">正在加载官方验证组件…</p></html>`
 
 func verificationScript(config string) string {
+	// Check if this is v3 (has "gt" field) or v4 (has "captchaId")
+	isV3 := strings.Contains(config, "\"gt\":")
+	sdkURL := "https://act.mihoyo.com/common/event/libs/geetest-sdk/gt4.js"
+	initFunc := "window.initGeetest4"
+	if isV3 {
+		sdkURL = "https://static.geetest.com/static/tools/gt.js"
+		initFunc = "window.initGeetest"
+	}
 	return `return new Promise((resolve,reject)=>{
  const status=document.getElementById('status');
  const timer=setTimeout(()=>{status.textContent='官方验证码加载超时，请关闭窗口后手动重试。';reject(new Error('load timeout'))},30000);
  const script=document.createElement('script');
- script.src='https://act.mihoyo.com/common/event/libs/geetest-sdk/gt4.js';
+ script.src='` + sdkURL + `';
  script.onerror=()=>{clearTimeout(timer);status.textContent='官方验证组件加载失败，请关闭窗口后重试。';reject(new Error('sdk failed'))};
- script.onload=()=>window.initGeetest4(Object.assign({https:true},` + config + `),captcha=>{
+ script.onload=()=>` + initFunc + `(Object.assign({https:true},` + config + `),captcha=>{
   captcha.onReady(()=>{clearTimeout(timer);status.style.display='none';captcha.showCaptcha()});
   captcha.onSuccess(()=>resolve(captcha.getValidate()));
   captcha.onError(()=>{clearTimeout(timer);status.textContent='官方验证码加载失败，请关闭窗口后手动重试。';reject(new Error('captcha failed'))});

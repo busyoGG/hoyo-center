@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|
 | 原神 | /game_record/app/genshin/api/ | GET index | POST character/list | POST character/detail，character_ids 整数数组 | 概览及列表均 1034，需手动官方验证；未继续请求详情 |
 | 星铁 | /game_record/app/hkrpg/api/ | GET index | GET avatar/basic | GET avatar/info，need_wiki=true，返回角色详情后本地按 ID 选择 | 概览及角色查询 10035，需手动官方验证；未继续请求详情 |
-| 绝区零 | /event/game_record_zzz/api/zzz/ | GET index | GET avatar/basic | GET avatar/info，id_list[]=ID | 概览及列表均 10035；先前官方拒绝创建挑战，只提供官方入口；未继续请求详情 |
+| 绝区零 | /event/game_record_zzz/api/zzz/ | GET index | GET avatar/basic | GET avatar/info，id_list[]=ID | 概览及列表均 10035；官方 V4 挑战创建已实测成功（app_key=game_record_zzz），内置验证按钮已开放；未继续请求详情 |
 
 只读探查证据：/tmp/hoyo-profile-probe.log（只含游戏、端点及状态，不含 UID/Cookie）。这些错误不证明字段不存在；**本轮没有读到真实账号概览或角色装备**，不能把合成测试与演示截图当实读成功。没有循环重试、未自动解验证码。
 
@@ -32,4 +32,4 @@
 - 列表和角色详情中的命座/星魂/影画统一为右上角角标，等级单独显示；缺失等级和角标明确显示未知/暂不支持，不猜为 0。
 - 原神装备属性按官方 property_map 解析名称，圣遗物副词条包含 sub_property_list；公开模型只用于交叉核对数据结构。
 - 定向测试覆盖字段解析（含真实零值与缺失）、角色与账号隔离、旧 generation 拒绝、失败保留缓存、官方验证提示与端点/请求体绑定、角标位置及宽窄窗口。
-- 所有预览使用演示账号与数值，官方公开素材只用作图标；不等于当前账号请求成功。真实数据仍待用户手动完成官方验证，绝区零当前只保留官方入口。
+- 所有预览使用演示账号与数值，官方公开素材只用作图标；不等于当前账号请求成功。真实数据仍待用户手动完成官方验证；绝区零内置验证按钮已开放（V4 挑战创建实测成功），端到端解除限制仍待验收。

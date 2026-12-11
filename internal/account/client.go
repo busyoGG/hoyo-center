@@ -31,6 +31,9 @@ const (
 type Client struct {
 	recordMu       sync.Mutex
 	recordSessions map[string]recordSession
+	proofMu        sync.Mutex
+	proofEntry     verificationProofEntry
+	proofLoaded    bool
 	recordVault    *Vault
 
 	recordHost string // empty uses the official CN battle chronicle host
