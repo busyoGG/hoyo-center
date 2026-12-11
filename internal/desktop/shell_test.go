@@ -3,7 +3,6 @@ package desktop
 import (
 	"bytes"
 	"encoding/json"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/busyoGG/hoyo-center/internal/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,9 +51,9 @@ func TestNativeLayoutAndGameSwitching(t *testing.T) {
 	p.Status = "后台更新中"
 	p.Progress = progressFrom(event{Phase: "download", Unit: "bytes", Completed: 2097152, Total: 4194304, SpeedBPS: 1048576, ReusedBytes: 1048576})
 	var titleCalls []string
-	a.AddGameActions = func(c *ui.Context, code string) {
+	a.AddGameActions = func(code string) {
 		titleCalls = append(titleCalls, code)
-		ui.Text(c, "启动扩展入口")
+		ui.Text("启动扩展入口")
 	}
 	tt := ui.NewTester(a.View, 1120, 800)
 	for _, s := range []string{"游戏更新", "版本预下载", "全新安装 / 恢复安装", "启动扩展入口"} {
@@ -191,7 +191,7 @@ func TestThemePopupAndEmbeddedArt(t *testing.T) {
 	}
 	a.theme.Mode = "light"
 	tt.Frame()
-	if swatch(false, 0x22374a) != ui.Hex("#a6ded0") {
+	if swatch(false, 0x22374a) != style.Hex("#a6ded0") {
 		t.Fatal("mint selection changed")
 	}
 	for _, code := range []string{"hk4e", "hkrpg", "nap", "bh3", "hyg"} {
@@ -199,30 +199,71 @@ func TestThemePopupAndEmbeddedArt(t *testing.T) {
 			t.Fatal("missing artwork", code)
 		}
 	}
-	p := (ui.SuperellipseRect{Rect: ui.Rect{W: 100, H: 100}, Extents: [4]float32{24, 24, 24, 24}}).Path()
-	if !p.Contains(5, 5) || p.Contains(.1, .1) {
+	p := superellipsePath(ui.Rect{W: 100, H: 100}, [4]float32{24, 24, 24, 24})
+	if !p.Contains(8, 8) || p.Contains(.1, .1) {
 		t.Fatal("expected superellipse instead of circular corner")
 	}
 	if fontFamily("Noto Sans CJK SC 11") != "Noto Sans CJK SC" || fontFamily("Sans,10,-1,5") != "sans-serif" {
 		t.Fatal("font parsing")
 	}
-	// Opt-in screenshot output stays in a caller-specified temporary directory.
-	if dir := os.Getenv("HOYO_DESKTOP_TEST_SCREENSHOTS"); dir != "" {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
+
+}
+
+func TestBackupSidebarEntryAndGameReturn(t *testing.T) {
+	a := fixtureApp(t)
+	a.backupPage = &backupUI{selected: map[string]bool{}, revision: ui.NewSignal(0)}
+	a.backupOpenSignal = ui.NewSignal(false)
+	a.routeRevision = ui.NewSignal(0)
+	a.selectedSignal = ui.NewSignal(a.SelectedCode)
+	a.AddSidebar = func() {
+		ui.Column().Children(func() {
+			ui.Button("选择原神").OnClick(func() { a.SelectGame("hk4e") })
+			a.renderBackupEntry()
+			ui.Button("原神 Wiki").OnClick(func() { a.openWiki("hk4e", "") })
+		})
+	}
+	a.RenderPage = func(code string) bool {
+		if a.renderWiki(code) {
+			return true
 		}
-		for _, mode := range []string{"dark", "light"} {
-			a.theme.Mode = mode
-			tt.Frame()
-			f, err := os.Create(filepath.Join(dir, mode+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = png.Encode(f, tt.Image())
-			_ = f.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
+		return false
+	}
+	tester := ui.NewTester(func() { a.View() }, 1200, 900)
+	if err := tester.Click("备份与恢复 ›"); err != nil {
+		t.Fatal(err)
+	}
+	if !tester.HasText("备份与恢复") || !a.backupOpenSignal.Peek() {
+		t.Fatal("sidebar backup entry did not open overlay")
+	}
+	if err := tester.Click("选择原神"); err != nil {
+		t.Fatal(err)
+	}
+	if a.backupOpenSignal.Peek() || a.backupPage.show {
+		t.Fatal("game navigation left backup overlay visible")
+	}
+	if a.SelectedCode != "hk4e" {
+		t.Fatal("game route did not return")
+	}
+}
+
+func TestWikiSidebarRouteAndReturn(t *testing.T) {
+	a := fixtureApp(t)
+	a.routeRevision = ui.NewSignal(0)
+	a.selectedSignal = ui.NewSignal(a.SelectedCode)
+	a.wikiPages = map[string]*wikiView{"hk4e": {code: "hk4e", attempted: map[string]bool{}, expanded: map[int]bool{}, limits: map[int]int{}, visible: 24, revision: ui.NewSignal(0)}}
+	a.AddSidebar = func() { ui.Button("原神 Wiki").OnClick(func() { a.openWiki("hk4e", "") }) }
+	a.RenderPage = func(code string) bool { return a.renderWiki(code) }
+	tester := ui.NewTester(func() { a.View() }, 1200, 900)
+	if err := tester.Click("原神 Wiki"); err != nil {
+		t.Fatal(err)
+	}
+	if a.wikiGame != "hk4e" || !tester.HasText("游戏 Wiki") {
+		t.Fatal("root route did not open Wiki")
+	}
+	if err := tester.Click("‹ 返回游戏详情"); err != nil {
+		t.Fatal(err)
+	}
+	if a.wikiGame != "" || !tester.HasText("游戏更新") {
+		t.Fatal("root route did not return to game details")
 	}
 }

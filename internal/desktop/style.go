@@ -6,9 +6,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,18 +46,38 @@ func loadAppearance() appearance {
 }
 func (a *App) setAppearance(mode string) {
 	a.theme.Mode = mode
+	// Refresh signal-backed style attributes without rebuilding the view tree.
+	if a.appearanceRevision != nil {
+		a.appearanceRevision.Set(a.appearanceRevision.Peek() + 1)
+	}
+	if a.Window != nil {
+		a.Window.Invalidate()
+	}
+	if a.pageRevision != nil {
+		a.pageRevision.Set(a.pageRevision.Peek() + 1)
+	}
 	path := a.theme.Path
+	a.appearanceSaveMu.Lock()
+	a.appearanceSaveSeq++
+	sequence := a.appearanceSaveSeq
+	a.appearanceSaveMu.Unlock()
 	go func() {
+		a.appearanceSaveMu.Lock()
+		if sequence != a.appearanceSaveSeq {
+			a.appearanceSaveMu.Unlock()
+			return
+		}
 		err := os.MkdirAll(filepath.Dir(path), 0700)
 		if err == nil {
 			err = os.WriteFile(path, []byte(mode), 0600)
 		}
+		a.appearanceSaveMu.Unlock()
 		if err != nil {
 			a.Update(func() { a.page(a.SelectedCode).Status = "无法保存外观设置，请检查配置目录权限。" })
 		}
 	}()
 }
-func swatch(dark bool, n uint32) ui.Color {
+func swatch(dark bool, n uint32) s.Color {
 	if !dark {
 		switch n {
 		case 0x0c1220:
@@ -98,16 +120,16 @@ func swatch(dark bool, n uint32) ui.Color {
 			n = 0xc3b1e3
 		}
 	}
-	return ui.RGB(uint8(n>>16), uint8(n>>8), uint8(n))
+	return s.RGB(uint8(n>>16), uint8(n>>8), uint8(n))
 }
 
 // SuperellipsePath returns a shared superellipse corner outline, not a
 // platform-dependent Radius. extent is the corner's square extent in DIPs.
 func SuperellipsePath(r ui.Rect, extent float32) *ui.Path {
-	return ui.RoundedSuperellipse(r, [4]float32{extent, extent, extent, extent}).Path()
+	return superellipsePath(r, [4]float32{extent, extent, extent, extent})
 }
-func themeGlyph(c *ui.Context, light bool, color ui.Color) {
-	ui.Box(c).Size(24, 24).Draw(func(p *ui.Painter, r ui.Rect) {
+func themeGlyph(light bool, color s.Color) {
+	ui.Box().Style(s.Width(24), s.Height(24)).Draw(func(p *ui.Painter, r ui.Rect) {
 		x, y := r.X+12, r.Y+12
 		if light {
 			p.StrokePath((&ui.Path{}).Circle(x, y, 4.5), 1.7, color)
@@ -122,7 +144,8 @@ func themeGlyph(c *ui.Context, light bool, color ui.Color) {
 		}
 	})
 }
-func (a *App) colors(c *ui.Context) (bool, func(uint32) ui.Color) {
+func (a *App) swatches() (bool, func(uint32) s.Color) {
+	c := ui.Current()
 	dark := a.systemDark
 	if !a.running && a.theme.Mode == "auto" {
 		dark = c.Theme().Dark
@@ -133,7 +156,29 @@ func (a *App) colors(c *ui.Context) (bool, func(uint32) ui.Color) {
 	if a.theme.Mode == "light" {
 		dark = false
 	}
-	color := func(n uint32) ui.Color { return swatch(dark, n) }
+	return dark, func(n uint32) s.Color { return swatch(dark, n) }
+}
+func (a *App) appearanceDark() bool {
+	dark := a.systemDark
+	if a.theme.Mode == "dark" {
+		return true
+	}
+	if a.theme.Mode == "light" {
+		return false
+	}
+	return dark
+}
+func (a *App) swatchColor(n uint32) s.Color { return swatch(a.appearanceDark(), n) }
+func (a *App) themeColor(n uint32) func() s.Color {
+	if a.appearanceRevision == nil {
+		a.appearanceRevision = ui.NewSignal(0)
+	}
+	revision := a.appearanceRevision
+	return func() s.Color { _ = revision.Get(); return swatch(a.appearanceDark(), n) }
+}
+func (a *App) colors() (bool, func(uint32) s.Color) {
+	c := ui.Current()
+	dark, color := a.swatches()
 	t := ui.LightTheme()
 	if dark {
 		t = ui.DarkTheme()
@@ -147,7 +192,7 @@ func (a *App) colors(c *ui.Context) (bool, func(uint32) ui.Color) {
 	t.Font = desktopFont
 	t.FontSize = 14
 	t.Radius = 14
-	t.SuperellipseCorners = true
+	t.SuperellipseCorners = runtime.GOOS == "linux"
 	c.SetTheme(t)
 	return dark, color
 }

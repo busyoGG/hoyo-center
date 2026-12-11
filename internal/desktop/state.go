@@ -55,7 +55,7 @@ type page struct {
 	InstallState, Retry                 string
 	Epoch, QueryEpoch                   uint64
 	Refresh                             bool
-	Scroll                              ui.ScrollState
+	Scroll                              *ui.ScrollState
 }
 type installPlan struct {
 	Code, ID, Digest, Version, Target string

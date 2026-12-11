@@ -19,17 +19,30 @@ import (
 // App owns the resident services independently of the visible game page.
 // Hooks run on the main thread; configure them before Run.
 type App struct {
-	Root           string
-	Engine         *updater.Engine
-	Games          []updater.Game
-	SelectedCode   string
-	Window         *mygo.Window
-	AddGameActions func(*ui.Context, string)
-	AddSidebar     func(*ui.Context)
-	RenderPage     func(*ui.Context, string) bool
-	Blocked        func(string) bool
-	OnSelect       func(string)
-	OnReady        func()
+	Root               string
+	Engine             *updater.Engine
+	Games              []updater.Game
+	SelectedCode       string
+	selectedSignal     *ui.Signal[string]
+	gamesRevision      *ui.Signal[int]
+	pageRevision       *ui.Signal[int]
+	routeRevision      *ui.Signal[int]
+	backupOpenSignal   *ui.Signal[bool]
+	appearanceRevision *ui.Signal[int]
+	appearanceContext  *ui.Context
+	appearanceButton   ui.Element
+	appearanceTarget   string
+	appearanceSaveMu   sync.Mutex
+	appearanceSaveSeq  uint64
+	systemDarkTarget   bool
+	systemDarkPending  bool
+	Window             *mygo.Window
+	AddGameActions     func(string)
+	AddSidebar         func()
+	RenderPage         func(string) bool
+	Blocked            func(string) bool
+	OnSelect           func(string)
+	OnReady            func()
 
 	wikiGame                                string
 	wikiPages                               map[string]*wikiView
@@ -56,6 +69,8 @@ type App struct {
 	tasks                                   sync.WaitGroup
 	startupError                            string
 	systemDark                              bool
+	exitSignal                              *ui.Signal[bool]
+	exitProgress                            *ui.Signal[bool]
 }
 
 func New(root string) (*App, error) {
@@ -83,34 +98,72 @@ func Run(root string) error {
 }
 
 // Update marshals worker results onto the main thread, also while hidden.
+func (a *App) routeChanged() {
+	if a.routeRevision != nil {
+		a.routeRevision.Set(a.routeRevision.Peek() + 1)
+	}
+}
+
+func (a *App) invalidatePage() {
+	if a.pageRevision != nil {
+		a.pageRevision.Set(a.pageRevision.Peek() + 1)
+	}
+}
+func (a *App) exitProgressSignal() *ui.Signal[bool] {
+	if a.exitProgress == nil {
+		a.exitProgress = ui.NewSignal(false)
+	}
+	return a.exitProgress
+}
+
 func (a *App) Update(fn func()) {
 	mygo.RunOnMain(func() {
 		fn()
+		if a.pageRevision != nil {
+			a.pageRevision.Set(a.pageRevision.Peek() + 1)
+		}
 		if a.Window != nil {
 			a.Window.Invalidate()
 		}
 	})
 }
+
+// RefreshPage reruns only the selected page subtree after a local UI event.
+func (a *App) RefreshPage() {
+	if a.pageRevision != nil {
+		a.pageRevision.Set(a.pageRevision.Peek() + 1)
+	}
+	if a.Window != nil {
+		a.Window.Invalidate()
+	}
+}
 func (a *App) SelectGame(code string) {
 	a.wikiGame = ""
-	if a.reminders != nil {
-		a.reminders.show = false
+	if a.reminders != nil && a.reminders.show {
+		a.closeReminderCenter()
 	}
 	if a.game(code) == nil {
 		return
 	}
 	// Sidebar selection always opens game details, never a shared subpage.
-	if s := accountUIs[a]; s != nil {
-		s.show = false
+	if s := accountUIs[a]; s != nil && s.show {
+		a.closeAccount()
 	}
 	a.closePlaytime()
 	if a.backupPage != nil && !a.backupPage.busy {
 		a.backupPage.show = false
+		if a.backupOpenSignal != nil {
+			a.backupOpenSignal.Set(false)
+		}
 	}
 	a.diagnostic = nil
 	a.shaderGame = ""
 	a.screenshotGame = ""
 	a.SelectedCode = code
+	a.routeChanged()
+	if a.selectedSignal != nil {
+		a.selectedSignal.Set(code)
+	}
 	a.page(code)
 	if a.OnSelect != nil {
 		a.OnSelect(code)
@@ -154,6 +207,9 @@ func (a *App) Run() error {
 		if !e.SessionEnding && a.hasTasks() && !a.exiting {
 			e.PreventDefault()
 			a.exitConfirm = true
+			if a.exitSignal != nil {
+				a.exitSignal.Set(true)
+			}
 			a.show()
 			if a.Window != nil {
 				a.Window.Invalidate()
@@ -167,7 +223,7 @@ func (a *App) Run() error {
 	mygo.App.WhenReady(func() {
 		a.running = true
 		a.systemDark = mygo.Theme.IsDark()
-		a.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Hoyo Center", Width: 1120, Height: 800, MinWidth: 1000, MinHeight: 740, Content: ui.View(a.View)})
+		a.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Hoyo Center", TitleBarStyle: mygo.TitleBarHidden, Width: 1120, Height: 800, MinWidth: 1000, MinHeight: 740, Content: ui.View(a.View)})
 		_ = a.Window.SetIcon(assetBytes("app/miyoushe.png"))
 		a.Window.OnClose(func(e *mygo.CloseEvent) {
 			if !a.quitting {
@@ -193,10 +249,7 @@ func (a *App) Run() error {
 			a.tray.OnClick(a.show)
 		}
 		mygo.Theme.OnUpdated(func() {
-			a.systemDark = mygo.Theme.IsDark()
-			if a.Window != nil {
-				a.Window.Invalidate()
-			}
+			a.systemAppearanceChanged(mygo.Theme.IsDark())
 		})
 		if a.OnReady != nil {
 			a.OnReady()
@@ -229,6 +282,7 @@ func (a *App) exitSafely() {
 		return
 	}
 	a.exiting = true
+	a.exitProgressSignal().Set(true)
 	a.cancel()
 	go func() { a.tasks.Wait(); a.Update(func() { mygo.App.Quit() }) }()
 }
@@ -253,6 +307,9 @@ func (a *App) loadGames() {
 				return
 			}
 			a.Games = games
+			if a.gamesRevision != nil {
+				a.gamesRevision.Set(a.gamesRevision.Peek() + 1)
+			}
 			for _, e := range notices {
 				if e.UserMessage != "" {
 					if yes(e.OK) {

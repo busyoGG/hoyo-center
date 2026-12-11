@@ -212,4 +212,7 @@ func (a *App) finish(code, op string, plan *installPlan, epoch uint64, targetVer
 	if follow != "" {
 		a.start(code, follow, "")
 	}
+	if a.pageRevision != nil {
+		a.pageRevision.Set(a.pageRevision.Peek() + 1)
+	}
 }
