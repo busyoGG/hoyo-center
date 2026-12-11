@@ -9,6 +9,7 @@ import (
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,9 +30,9 @@ func resourceFixture(t *testing.T) (*App, *accountGameUI) {
 }
 func TestResourceCards(t *testing.T) {
 	a, g := resourceFixture(t)
-	view := func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { ui.Text(c, "界面演示 · 非真实账号及余额"); a.renderResources(c, "nap") })
+	view := func() {
+		a.colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { ui.Text("界面演示 · 非真实账号及余额"); a.renderResources("nap") })
 	}
 	tt := ui.NewTester(view, 1000, 430)
 	for _, s := range []string{"账号资源", "12800", "23", "0", "刷新余额", "来源：米游社官方 · 仅显示接口支持的五类货币与票券"} {
@@ -70,7 +71,9 @@ func TestResourceCards(t *testing.T) {
 		t.Fatal("role switch leaked balance")
 	}
 	for _, code := range []string{"hk4e", "hkrpg", "bh3", "hyg"} {
-		tt = ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { a.renderResources(c, code) }) }, 600, 220)
+		tt = ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.renderResources(code) })
+		}, 600, 220)
 		if tt.HasText("账号资源") || tt.HasText("余额数据源尚未接入") {
 			t.Fatal(tt.Texts())
 		}
@@ -133,7 +136,9 @@ func TestResourceRefreshFailureAndStaleResult(t *testing.T) {
 }
 func TestResourceNarrowAndMissingLogin(t *testing.T) {
 	a, _ := resourceFixture(t)
-	tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Padding(12).Children(func() { a.renderResources(c, "nap") }) }, 360, 850)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() { a.renderResources("nap") })
+	}, 360, 850)
 	for _, def := range account.ZZZResources() {
 		r, ok := tt.Find(def.Name)
 		if !ok || r.X < 0 || r.X+r.W > 360 {
@@ -141,7 +146,9 @@ func TestResourceNarrowAndMissingLogin(t *testing.T) {
 		}
 	}
 	a.accountState().web = nil
-	tt = ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { a.renderResources(c, "nap") }) }, 600, 300)
+	tt = ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.renderResources("nap") })
+	}, 600, 300)
 	if !tt.HasText("账号登录 ›") || tt.HasText("12800") {
 		t.Fatal("missing login leaked balance")
 	}
@@ -187,9 +194,9 @@ func starResourceFixture(t *testing.T) (*App, *accountGameUI) {
 }
 func TestStarResourceCardAndRoleIsolation(t *testing.T) {
 	a, g := starResourceFixture(t)
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { ui.Text(c, "界面演示 · 非真实账号及余额"); a.renderResources(c, "hkrpg") })
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { ui.Text("界面演示 · 非真实账号及余额"); a.renderResources("hkrpg") })
 	}, 1000, 350)
 	if tt.HasText("账号资源") || tt.HasText("信用点") || tt.HasText("1234567") {
 		t.Fatal("unfinished Star Rail resources visible", tt.Texts())

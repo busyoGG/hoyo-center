@@ -7,15 +7,17 @@ import (
 	"time"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type resourceUI struct {
-	action  accountAction
-	key     string
-	balance *account.ResourceBalance
-	live    bool
-	message string
+	action   accountAction
+	key      string
+	balance  *account.ResourceBalance
+	live     bool
+	message  string
+	revision *ui.Signal[int]
 }
 type starResourceClient interface {
 	FetchStarRailResources(context.Context, *account.Session, account.Role) (*account.ResourceBalance, error)
@@ -38,6 +40,18 @@ type resourceClient interface {
 	FetchZZZResources(context.Context, *account.Credential, account.Role) (*account.ResourceBalance, error)
 }
 
+func (u *resourceUI) signal() *ui.Signal[int] {
+	if u.revision == nil {
+		u.revision = ui.NewSignal(0)
+	}
+	return u.revision
+}
+
+func (u *resourceUI) changed() {
+	revision := u.signal()
+	revision.Set(revision.Peek() + 1)
+}
+
 func (a *App) resourceStore() account.ResourceStore {
 	s := a.accountState()
 	if s.store != nil {
@@ -48,7 +62,9 @@ func (a *App) resourceStore() account.ResourceStore {
 func (a *App) resetResources(code string) {
 	g := a.accountState().game(code)
 	g.resources.action.stop()
-	g.resources = resourceUI{action: g.resources.action}
+	revision := g.resources.revision
+	g.resources = resourceUI{action: g.resources.action, revision: revision}
+	g.resources.changed()
 }
 func (a *App) selectResourceRole(code string) {
 	s := a.accountState()
@@ -73,6 +89,7 @@ func (a *App) selectResourceRole(code string) {
 	} else if !errors.Is(e, account.ErrNotFound) {
 		g.resources.message = "本地余额缓存无法读取，请刷新重试。"
 	}
+	g.resources.changed()
 }
 func (a *App) refreshResources(code string) {
 	if code != "nap" && code != "hkrpg" {
@@ -96,6 +113,7 @@ func (a *App) refreshResources(code string) {
 	ctx, gen := g.resources.action.begin(a.accountContext())
 	g.resources.message = ""
 	g.resources.live = false
+	g.resources.changed()
 	go func() {
 		var b *account.ResourceBalance
 		var e error
@@ -126,6 +144,7 @@ func (a *App) acceptResources(code string, cred *account.Credential, r account.R
 	}
 	u.action.stop()
 	defer a.continueAccountSync(code)
+	defer u.changed()
 	if e != nil {
 		a.detailRefreshResult(code, "resources", e)
 		u.message = "刷新失败：" + accountError(e)
@@ -164,81 +183,94 @@ func resourceTimeLabel(u *resourceUI) string {
 	}
 	return label + " · 获取于 " + time.Unix(u.balance.Updated, 0).Local().Format("2006-01-02 15:04:05") + " · 非实时推送"
 }
-func (a *App) renderResources(c *ui.Context, code string) {
+func (a *App) renderResources(code string) {
 	if code != "nap" {
 		return
 	}
 	s := a.accountState()
 	g := s.game(code)
-	ui.Column(c.Key("account-resources/" + code)).FillWidth().Gap(12).Padding(18).Radius(21).Background(c.Theme().Surface).Children(func() {
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			featureIcon(c, "star", 22, c.Theme().Accent)
-			ui.Text(c, "账号资源").FontSize(17).Bold()
-			ui.Spacer(c)
-			ui.Text(c, "当前持有 · 不换算抽数").FontSize(12).TextColor(c.Theme().TextMuted)
+	u := &g.resources
+	u.signal()
+	s.revisionSignal()
+	a.selectResourceRole(code)
+	ui.Column().Key("account-resources/"+code).Style(style.Width(style.Fill), style.Gap(12), style.Padding(18), style.Radius(21), style.Background(style.Palette.Surface)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+			featureIcon("star", 22, style.Palette.Accent)
+			ui.Text("账号资源").Style(style.FontSize(17), style.FontWeight(style.Bold))
+			ui.Spacer()
+			ui.Text("当前持有 · 不换算抽数").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
-		a.selectResourceRole(code)
-		u := &g.resources
-		if s.loading {
-			ui.Text(c, "正在读取账号登录状态…")
-			return
-		}
-		if resourceAccountID(s, code) == "" {
-			ui.Row(c).Gap(10).Wrap().Children(func() {
-				ui.Text(c, "请先登录米游社账号，不需要启动游戏。")
-				if featureButton(c, "账号登录 ›").Clicked() {
-					a.openAccount(code)
-				}
+		ui.Show(func() bool { _ = s.revisionSignal().Get(); return s.loading }, func() {
+			ui.Text("正在读取账号登录状态…")
+		})
+		ui.Show(func() bool { _ = s.revisionSignal().Get(); return !s.loading && resourceAccountID(s, code) == "" }, func() {
+			ui.Row().Style(style.Gap(10), style.Wrap(true)).Children(func() {
+				ui.Text("请先登录米游社账号，不需要启动游戏。")
+				featureButton("账号登录 ›").OnClick(func() { a.openAccount(code) })
 			})
-			return
-		}
-		ui.Row(c).FillWidth().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-			if len(g.roles) > 0 {
-				old := g.selected
-				ui.Select(c.Key("resource-role"), &g.selected, roleLabels(g.roles)).MinWidth(250).Grow(1).Disabled(g.resources.action.busy || g.action.busy || s.authBlocked())
-				if old != g.selected {
-					g.action.stop()
-					g.snapshot = nil
-					g.uigf = nil
-					a.loadAccountSnapshot(code)
-					a.selectResourceRole(code)
-				}
-			} else {
-				ui.Text(c, "尚未加载国服角色")
-				if featureButton(c, "读取角色").Disabled(g.action.busy || s.authBlocked()).Clicked() {
-					a.loadAccountRoles(code)
-				}
-			}
-			_, hasRole := g.role()
-			label := "刷新余额"
-			if u.action.busy {
-				label = "正在查询…"
-			}
-			if featureButton(c, label).Disabled(!hasRole || u.action.busy || g.action.busy || s.authBlocked()).Clicked() {
-				a.refreshResources(code)
-			}
 		})
-		ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-			for _, def := range account.ZZZResources() {
-				ui.Column(c.Key(def.Key)).MinWidth(130).Grow(1).Gap(6).Padding(12, 14).Radius(14).Background(c.Theme().Background).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						featureIcon(c, featureKind(def.Name), 20, c.Theme().Accent)
-						ui.Text(c, def.Name).FontSize(12).TextColor(c.Theme().TextMuted)
+		ui.Show(func() bool { _ = s.revisionSignal().Get(); return !s.loading && resourceAccountID(s, code) != "" }, func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				ui.Show(func() bool { return g.rolesAvailable().Get() }, func() {
+					ui.Select(g.roleSelection(), func() []string { return roleLabels(g.roles) }).Key("resource-role").Style(style.MinWidth(250), style.Grow(1)).Disabled(func() bool {
+						_ = g.revisionSignal().Get()
+						_ = u.revision.Get()
+						_ = s.revisionSignal().Get()
+						return u.action.busy || g.action.busy || s.authBlocked()
+					}).OnChange(func() {
+						g.acceptRoleSelection()
+						g.action.stop()
+						g.snapshot = nil
+						g.setUIGF(nil)
+						a.loadAccountSnapshot(code)
+						a.selectResourceRole(code)
 					})
-					ui.Text(c, resourceAmount(u, def.Key)).FontSize(24).Bold()
+				}, func() {
+					ui.Text("尚未加载国服角色")
+					featureButton("读取角色").Disabled(func() bool {
+						_ = g.revisionSignal().Get()
+						_ = s.revisionSignal().Get()
+						return g.action.busy || s.authBlocked()
+					}).OnClick(func() {
+						a.loadAccountRoles(code)
+					})
 				})
-			}
+				featureButton("刷新余额").Disabled(func() bool {
+					_ = g.revisionSignal().Get()
+					_ = u.revision.Get()
+					_ = s.revisionSignal().Get()
+					_, roleReady := g.role()
+					return !roleReady || u.action.busy || g.action.busy || s.authBlocked()
+				}).OnClick(func() {
+					a.refreshResources(code)
+				})
+			})
+			ui.Dynamic(func() {
+				_ = u.revision.Get()
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(10)).Children(func() {
+					for _, def := range account.ZZZResources() {
+						ui.Column().Key(def.Key).Style(style.MinWidth(130), style.Grow(1), style.Gap(6), style.Padding(12, 14), style.Radius(14), style.Background(style.Palette.Background)).Children(func() {
+							ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+								featureIcon(featureKind(def.Name), 20, style.Palette.Accent)
+								ui.Text(def.Name).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							})
+							ui.Text(resourceAmount(u, def.Key)).Style(style.FontSize(24), style.FontWeight(style.Bold))
+						})
+					}
+				})
+				ui.Text(resourceTimeLabel(u)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			})
+			ui.Show(func() bool { _ = u.revision.Get(); return u.message != "" }, func() {
+				ui.Text(func() string { _ = u.revision.Get(); return u.message }).Style(style.FontSize(12))
+			})
+			ui.Show(func() bool { _ = g.revisionSignal().Get(); return g.message != "" && len(g.roles) == 0 }, func() {
+				ui.Text(func() string { _ = g.revisionSignal().Get(); return g.message }).Style(style.FontSize(12))
+			})
 		})
-		ui.Text(c, resourceTimeLabel(u)).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-		ui.Text(c, "来源：米游社官方 · 仅显示接口支持的五类货币与票券").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-		if u.message != "" {
-			ui.Text(c, u.message).FontSize(12)
-		}
-		if g.message != "" && len(g.roles) == 0 {
-			ui.Text(c, g.message).FontSize(12)
-		}
+		ui.Text("来源：米游社官方 · 仅显示接口支持的五类货币与票券").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	})
 }
+
 func roleLabels(roles []account.Role) []string {
 	out := make([]string, 0, len(roles))
 	for _, r := range roles {

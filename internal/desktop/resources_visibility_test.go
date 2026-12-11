@@ -3,6 +3,7 @@ package desktop
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,7 +13,9 @@ func TestGameDetailsHideUnfinishedResourceBalances(t *testing.T) {
 			a, s, r := profileTestApp(t, code)
 			WireFeatures(a)
 			demoProfileData(a, s, r, code)
-			tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Gap(12).Children(func() { a.AddGameActions(c, code) }) }, 1000, 1400)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(12)).Children(func() { a.AddGameActions(code) })
+			}, 1000, 1400)
 			for _, label := range []string{"账号资源", "刷新余额", "当前持有 · 不换算抽数"} {
 				if tt.HasText(label) {
 					t.Fatal("unfinished balance entry remains", code, label)

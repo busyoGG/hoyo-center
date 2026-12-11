@@ -10,6 +10,7 @@ import (
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/apppaths"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,14 +49,14 @@ func TestGenshinArtworkPreview(t *testing.T) {
 	}
 	a := &App{}
 	a.theme.Mode = "dark"
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Padding(26).Gap(12).Background(c.Theme().Background).Children(func() {
-			ui.Text(c, "界面演示 · 官方角色／武器图片 · 抽数为演示数据，非真实记录").FontSize(12).TextColor(c.Theme().TextMuted)
-			ui.Text(c, "原神 · 五星祈愿记录").FontSize(24).Bold()
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(26), s.Gap(12), s.Background(s.Palette.Background)).Children(func() {
+			ui.Text("界面演示 · 官方角色／武器图片 · 抽数为演示数据，非真实记录").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text("原神 · 五星祈愿记录").Style(s.FontSize(24), s.FontWeight(s.Bold))
 			for i, name := range names {
 				r := account.Object{"name": name, "count": 12 + i*9}
-				a.gachaRecord(c, r, r, "count", 90, "hk4e")
+				a.gachaRecord(r, r, "count", 90, "hk4e")
 			}
 		})
 	}, 850, 1050)

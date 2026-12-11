@@ -7,6 +7,7 @@ import (
 	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"github.com/busyoGG/hoyo-center/internal/broadcasts"
 	"github.com/busyoGG/hoyo-center/internal/reminders"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"time"
 )
@@ -16,10 +17,25 @@ type broadcastGame struct {
 	snapshot  broadcasts.Snapshot
 	attempted int64
 	message   string
+	revision  *ui.Signal[int]
 }
 type broadcastUI struct {
-	games map[string]*broadcastGame
-	busy  bool
+	games      map[string]*broadcastGame
+	busy       bool
+	busySignal *ui.Signal[bool]
+}
+
+func (g *broadcastGame) changed() {
+	if g.revision != nil {
+		g.revision.Set(g.revision.Peek() + 1)
+	}
+}
+
+func (v *broadcastUI) busyState() *ui.Signal[bool] {
+	if v.busySignal == nil {
+		v.busySignal = ui.NewSignal(v.busy)
+	}
+	return v.busySignal
 }
 
 func broadcastPath(code string) string { return apppaths.Path("state", "broadcasts", code+".json") }
@@ -69,6 +85,7 @@ func (a *App) refreshBroadcasts(codes []string, force bool) {
 		return
 	}
 	v.busy = true
+	v.busyState().Set(true)
 	a.tasks.Add(1)
 	go func() {
 		defer a.tasks.Done()
@@ -81,18 +98,28 @@ func (a *App) refreshBroadcasts(codes []string, force bool) {
 					return
 				}
 				g := v.games[code]
+				defer g.changed()
 				if err != nil {
 					g.paused = true
 					g.message = "官方前瞻公告暂时无法读取，保留上次结果；未自动重试"
+					if a.reminders.show {
+						a.reminders.revision.Set(a.reminders.revision.Peek() + 1)
+					}
 					return
 				}
 				if e := broadcasts.Save(broadcastPath(code), snap); e != nil {
 					g.message = "前瞻缓存保存失败"
+					if a.reminders.show {
+						a.reminders.revision.Set(a.reminders.revision.Peek() + 1)
+					}
 					return
 				}
 				g.paused = false
 				g.snapshot = snap
 				g.message = ""
+				if a.reminders.show {
+					a.reminders.revision.Set(a.reminders.revision.Peek() + 1)
+				}
 			})
 			if errors.Is(err, broadcasts.ErrRefused) {
 				a.Update(func() {
@@ -102,12 +129,20 @@ func (a *App) refreshBroadcasts(codes []string, force bool) {
 						if v.games[c].message == "" {
 							v.games[c].message = "官方公告访问受限，本轮已暂停读取；保留缓存"
 						}
+						v.games[c].changed()
 					}
 				})
 				break
 			}
 		}
-		a.Update(func() { v.busy = false; a.pollReminders(time.Now()) })
+		a.Update(func() {
+			v.busy = false
+			v.busyState().Set(false)
+			a.pollReminders(time.Now())
+			if a.reminders.show {
+				a.reminders.revision.Set(a.reminders.revision.Peek() + 1)
+			}
+		})
 	}()
 }
 func (a *App) broadcastReminderItems(now time.Time) []reminders.Item {
@@ -138,11 +173,36 @@ func broadcastCountdown(e broadcasts.Event, now time.Time) string {
 	}
 	return fmt.Sprintf("%d 分钟后开播", (d+59)/60)
 }
-func (a *App) renderBroadcast(c *ui.Context, code string) {
-	g := a.broadcastState().games[code]
+func (a *App) renderBroadcast(code string) {
+	v := a.broadcastState()
+	g := v.games[code]
 	if g == nil {
 		return
 	}
+	if g.revision == nil {
+		g.revision = ui.NewSignal(0)
+	}
+	revision, busy := g.revision, v.busyState()
+	c := ui.Current()
+	tick := ui.NewSignal(0)
+	var cancel func()
+	var schedule func()
+	schedule = func() {
+		cancel = c.After(time.Minute, func() {
+			tick.Set(tick.Peek() + 1)
+			schedule()
+		})
+	}
+	schedule()
+	ui.OnCleanup(func() { cancel() })
+	ui.Dynamic(func() {
+		_ = revision.Get()
+		a.renderBroadcastContent(code, g, busy, tick)
+	})
+}
+
+func (a *App) renderBroadcastContent(code string, g *broadcastGame, busy *ui.Signal[bool], tick *ui.Signal[int]) {
+	c := ui.Current()
 	now := time.Now()
 	var items []broadcasts.Event
 	for _, e := range g.snapshot.Events {
@@ -152,46 +212,46 @@ func (a *App) renderBroadcast(c *ui.Context, code string) {
 	}
 	if len(items) == 0 {
 		if g.message != "" {
-			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				featureIcon(c, "broadcast", 18, c.Theme().TextMuted)
-				ui.Text(c, "前瞻直播 · "+g.message).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-				if featureButton(c, "刷新前瞻公告").Disabled(a.broadcastState().busy).Clicked() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				featureIcon("broadcast", 18, style.Palette.TextMuted)
+				ui.Text("前瞻直播 · "+g.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				featureButton("刷新前瞻公告").Disabled(busy).OnClick(func() {
 					a.refreshBroadcasts([]string{code}, true)
-				}
+				})
 			})
 		}
 		return
 	}
-	tone := ui.Hex("#16a393")
+	tone := style.Hex("#16a393")
 	for _, e := range items {
-		ui.Column(c.Key("broadcast/"+e.ID)).FillWidth().Padding(20).Gap(12).Radius(22).Background(tone.Alpha(.10)).Border(1, tone.Alpha(.32)).Children(func() {
-			ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-				featureIcon(c, "broadcast", 25, tone)
-				ui.Text(c, "前瞻直播").FontSize(18).Bold()
-				ui.Spacer(c)
-				ui.Text(c, broadcastCountdown(e, now)).FontSize(14).Bold().TextColor(tone)
+		ui.Column().Key("broadcast/"+e.ID).Style(style.Width(style.Fill), style.Padding(20), style.Gap(12), style.Radius(22), style.Background(tone.Alpha(.10)), style.BorderWidth(1), style.BorderColor(tone.Alpha(.32))).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+				featureIcon("broadcast", 25, tone)
+				ui.Text("前瞻直播").Style(style.FontSize(18), style.FontWeight(style.Bold))
+				ui.Spacer()
+				ui.Text(func() string { _ = tick.Get(); return broadcastCountdown(e, time.Now()) }).Style(style.FontSize(14), style.FontWeight(style.Bold), style.TextColor(tone))
 			})
-			ui.Text(c, e.Title).FontSize(18).Bold().Wrap()
+			ui.Text(e.Title).Style(style.FontSize(18), style.FontWeight(style.Bold))
 			date := "官方已发布预告 · 未能确认开播时间，不发送定时提醒"
 			if e.Start > 0 {
 				date = time.Unix(e.Start, 0).In(time.FixedZone("UTC+8", 8*3600)).Format("2006-01-02 15:04") + " · 北京时间"
 			}
-			ui.Text(c, date).FontSize(13).Wrap()
-			ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-				if e.WatchURL != "" && featureButton(c, "前往官方直播间 ↗").Clicked() {
-					c.OpenURL(e.WatchURL)
+			ui.Text(date).Style(style.FontSize(13))
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(10)).Children(func() {
+				if e.WatchURL != "" {
+					featureButton("前往官方直播间 ↗").OnClick(func() { c.OpenURL(e.WatchURL) })
 				}
-				if featureButton(c, "官方前瞻公告 ↗").Clicked() {
+				featureButton("官方前瞻公告 ↗").OnClick(func() {
 					c.OpenURL(e.URL)
-				}
-				if featureButton(c, "提醒设置 ›").Clicked() {
+				})
+				featureButton("提醒设置 ›").OnClick(func() {
 					a.openReminderCenter()
 					a.reminderState().filter = "前瞻直播"
-				}
-				ui.Spacer(c)
-				if featureButton(c, "刷新前瞻公告").Disabled(a.broadcastState().busy).Clicked() {
+				})
+				ui.Spacer()
+				featureButton("刷新前瞻公告").Disabled(busy).OnClick(func() {
 					a.refreshBroadcasts([]string{code}, true)
-				}
+				})
 			})
 			status := "官方公开公告 · 无需登录"
 			if !g.snapshot.Fresh(now) {
@@ -200,7 +260,7 @@ func (a *App) renderBroadcast(c *ui.Context, code string) {
 			if g.message != "" {
 				status += " · " + g.message
 			}
-			ui.Text(c, status).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+			ui.Text(status).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 	}
 }

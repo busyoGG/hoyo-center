@@ -19,7 +19,7 @@ func TestGenshinIntervalsAndCollapsedDataNotes(t *testing.T) {
 	_, state.session = accountFixtureCredentials(t)
 	g := state.game("hk4e")
 	g.snapshot = &account.Snapshot{Kind: account.GenshinRecords, Role: account.Role{GameUID: "100"}, GenshinPools: []account.GenshinPool{{Type: "301", Records: rows, Complete: true}}}
-	tt := ui.NewTester(func(c *ui.Context) { a.renderAccountPage(c, "hk4e") }, 1100, 1600)
+	tt := ui.NewTester(func() { a.renderAccountPage("hk4e") }, 1100, 1600)
 	if !tt.HasText("祈愿记录") && !tt.HasText("原神 · 祈愿记录") {
 		t.Fatal("missing record page")
 	}

@@ -3,6 +3,7 @@ package desktop
 import (
 	"github.com/busyoGG/hoyo-center/internal/broadcasts"
 	"github.com/busyoGG/hoyo-center/internal/reminders"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -58,14 +59,14 @@ func TestBroadcastCardVisibilityAndPreviews(t *testing.T) {
 		for _, w := range []int{620, 1100} {
 			a := broadcastFixture(t)
 			a.theme.Mode = mode
-			view := func(c *ui.Context) {
-				a.colors(c)
-				ui.Column(c).Fill().Padding(24).Gap(18).Background(c.Theme().Background).Children(func() {
-					ui.Text(c, "演示数据 · 非真实前瞻安排").FontSize(12)
-					a.renderBroadcast(c, "hkrpg")
+			view := func() {
+				a.colors()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(18), style.Background(style.Palette.Background)).Children(func() {
+					ui.Text("演示数据 · 非真实前瞻安排").Style(style.FontSize(12))
+					a.renderBroadcast("hkrpg")
 				})
 			}
-			tt := ui.NewTester(view, w, 420)
+			tt := ui.NewTester(view, float32(w), 420)
 			for _, text := range []string{"前瞻直播", "演示版本 · 前瞻特别节目预告", "官方前瞻公告 ↗"} {
 				if !tt.HasText(text) {
 					t.Fatal(text, tt.Texts())
@@ -88,7 +89,7 @@ func TestBroadcastCardVisibilityAndPreviews(t *testing.T) {
 				}
 			}
 			a.broadcasts.games["hkrpg"].snapshot.Events[0].Start = time.Now().Add(-4 * time.Hour).Unix()
-			tt = ui.NewTester(view, w, 420)
+			tt = ui.NewTester(view, float32(w), 420)
 			if tt.HasText("前瞻直播") {
 				t.Fatal("ended card retained")
 			}
@@ -105,7 +106,9 @@ func TestBroadcastCardsForEveryGame(t *testing.T) {
 		g.snapshot.Code = code
 		g.snapshot.Events = []broadcasts.Event{e}
 		a.broadcasts.games = map[string]*broadcastGame{code: g}
-		tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { a.renderBroadcast(c, code) }) }, 620, 420)
+		tt := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.renderBroadcast(code) })
+		}, 620, 420)
 		if !tt.HasText("前瞻直播") {
 			t.Fatal("missing game broadcast card", code)
 		}
