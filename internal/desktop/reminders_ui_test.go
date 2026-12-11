@@ -9,6 +9,7 @@ import (
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/reminders"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -89,13 +90,13 @@ func TestReminderPreviews(t *testing.T) {
 	for _, mode := range []string{"dark", "light"} {
 		a.theme.Mode = mode
 		for _, width := range []int{1200, 720} {
-			view := func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() {
-					ui.Text(c, "演示数据 · 非真实账号活动与便笺").FontSize(12).Padding(6)
-					a.View(c)
+			view := func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					ui.Text("演示数据 · 非真实账号活动与便笺").Style(style.FontSize(12), style.Padding(6))
+					a.View()
 				})
 			}
-			tt := ui.NewTester(view, width, 1400)
+			tt := ui.NewTester(view, float32(width), 1400)
 			name := mode + "-wide.png"
 			if width == 720 {
 				name = mode + "-narrow.png"

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 )
@@ -25,6 +26,7 @@ type accountVault interface {
 	SaveApp(*account.Session) error
 	ForgetWeb() error
 	ForgetApp() error
+	ForgetVerification() error
 }
 type accountClient interface {
 	CreateWebQR(context.Context, string) (*account.QR, error)
@@ -71,6 +73,7 @@ type accountAuthUI struct {
 	qr                *ui.Bitmap
 	scanning, consent bool
 	message           string
+	consentSignal     *ui.Signal[bool]
 }
 type accountGameUI struct {
 	cultivation cultivationUI
@@ -79,18 +82,119 @@ type accountGameUI struct {
 	notes       noteUI
 	chronicle   chronicleUI
 
-	resources resourceUI
-	action    accountAction
-	roles     []account.Role
-	selected  string
-	snapshot  *account.Snapshot
-	uigf      *uigfPending
-	pullsView bool
-	pullPool  string
-	pullPage  int
-	pool      string
-	message   string
+	resources            resourceUI
+	action               accountAction
+	roles                []account.Role
+	rolesAvailableSignal *ui.Signal[bool]
+	selected             string
+	selectedSignal       *ui.Signal[string]
+	revision             *ui.Signal[int]
+	snapshot             *account.Snapshot
+	uigf                 *uigfPending
+	uigfSignal           *ui.Signal[*uigfPending]
+	pullsView            bool
+	pullsSignal          *ui.Signal[bool]
+	pullPool             string
+	pullPage             int
+	pool                 string
+	poolSignal           *ui.Signal[string]
+	message              string
 }
+
+// roleSelection keeps the retained selector and the existing account state in sync.
+// UI event handlers call acceptRoleSelection before starting any role-scoped work.
+func (g *accountGameUI) revisionSignal() *ui.Signal[int] {
+	if g.revision == nil {
+		g.revision = ui.NewSignal(0)
+	}
+	return g.revision
+}
+
+func (g *accountGameUI) changed() {
+	revision := g.revisionSignal()
+	revision.Set(revision.Peek() + 1)
+}
+
+func (g *accountGameUI) uigfSelection() *ui.Signal[*uigfPending] {
+	if g.uigfSignal == nil {
+		g.uigfSignal = ui.NewSignal(g.uigf)
+	}
+	return g.uigfSignal
+}
+
+func (g *accountGameUI) setUIGF(pending *uigfPending) {
+	g.uigf = pending
+	g.uigfSelection().Set(pending)
+	g.changed()
+}
+
+func (g *accountGameUI) rolesAvailable() *ui.Signal[bool] {
+	if g.rolesAvailableSignal == nil {
+		g.rolesAvailableSignal = ui.NewSignal(len(g.roles) > 0)
+	}
+	return g.rolesAvailableSignal
+}
+
+func (g *accountGameUI) setRoles(roles []account.Role) {
+	g.roles = roles
+	if g.rolesAvailableSignal != nil {
+		g.rolesAvailableSignal.Set(len(roles) > 0)
+	}
+	g.changed()
+}
+
+func (g *accountGameUI) pullsSelection() *ui.Signal[bool] {
+	if g.pullsSignal == nil {
+		g.pullsSignal = ui.NewSignal(g.pullsView)
+	}
+	return g.pullsSignal
+}
+
+func (g *accountGameUI) setPullsView(open bool) {
+	g.pullsView = open
+	if g.pullsSignal != nil {
+		g.pullsSignal.Set(open)
+	}
+}
+
+func (g *accountGameUI) poolSelection() *ui.Signal[string] {
+	if g.poolSignal == nil {
+		g.poolSignal = ui.NewSignal(g.pool)
+	}
+	if g.poolSignal.Peek() != g.pool {
+		g.poolSignal.Set(g.pool)
+	}
+	return g.poolSignal
+}
+func (g *accountGameUI) setPool(value string) {
+	g.pool = value
+	if g.poolSignal != nil {
+		g.poolSignal.Set(value)
+	}
+}
+func (g *accountGameUI) roleSelection() *ui.Signal[string] {
+	if g.selectedSignal == nil {
+		g.selectedSignal = ui.NewSignal(g.selected)
+	}
+	if g.selectedSignal.Peek() != g.selected {
+		g.selectedSignal.Set(g.selected)
+	}
+	return g.selectedSignal
+}
+func (g *accountGameUI) setSelectedRole(value string) {
+	g.selected = value
+	if g.selectedSignal != nil {
+		g.selectedSignal.Set(value)
+	}
+}
+func (g *accountGameUI) acceptRoleSelection() { g.selected = g.roleSelectionValue() }
+func (g *accountGameUI) roleSelectionValue() string {
+	if g.selectedSignal == nil {
+		return g.selected
+	}
+	return g.selectedSignal.Peek()
+}
+
 type accountUIState struct {
 	cultivation bool
 	income      bool
@@ -109,12 +213,25 @@ type accountUIState struct {
 	client                     accountClient
 	store                      *account.SnapshotStore
 	message                    string
-	scroll                     ui.ScrollState
+	scroll                     *ui.ScrollState
+	revision                   *ui.Signal[int]
 }
 
 func newAccountUI() *accountUIState {
 	vault := account.NewVault()
-	return &accountUIState{tab: "nap", games: map[string]*accountGameUI{}, vault: vault, client: account.NewClientWithVault(vault), store: account.NewSnapshotStore(accountStateDir())}
+	return &accountUIState{tab: "nap", games: map[string]*accountGameUI{}, vault: vault, client: account.NewClientWithVault(vault), store: account.NewSnapshotStore(accountStateDir()), revision: ui.NewSignal(0)}
+}
+func (s *accountUIState) revisionSignal() *ui.Signal[int] {
+	if s.revision == nil {
+		s.revision = ui.NewSignal(0)
+	}
+	return s.revision
+}
+
+func (s *accountUIState) changed() {
+	if s.revision != nil {
+		s.revision.Set(s.revision.Peek() + 1)
+	}
 }
 func accountStateDir() string { return apppaths.State() }
 func (a *App) accountState() *accountUIState {
@@ -154,10 +271,12 @@ func (a *App) restoreAccount() {
 	}
 	s.loading = true
 	s.message = "正在读取系统密钥环…"
+	s.changed()
 	vault := s.vault
 	go func() {
 		web, session, err := vault.Load()
 		a.Update(func() {
+			defer a.accountState().changed()
 			s.loading = false
 			if err != nil {
 				s.message = accountError(err)
@@ -198,12 +317,13 @@ func (a *App) openAccount(code string) {
 	if accountSupported(code) {
 		s.tab = code
 		if code == "nap" {
-			s.game(code).pullsView = false
+			s.game(code).setPullsView(false)
 			s.game(code).uigf = nil
 		}
 	}
+	a.routeChanged()
 }
-func (a *App) closeAccount()            { a.accountState().show = false }
+func (a *App) closeAccount()            { s := a.accountState(); s.show = false; s.changed(); a.routeChanged() }
 func accountSupported(code string) bool { return account.Game(code).Overview }
 func (s *accountUIState) accountID() string {
 	if s.web != nil {
@@ -224,10 +344,12 @@ func (s *accountUIState) auth(app bool) *accountAuthUI {
 	return &s.webUI
 }
 func (a *App) cancelAccountQR(app bool) {
-	u := a.accountState().auth(app)
+	s := a.accountState()
+	u := s.auth(app)
 	if u.action.saving {
 		return
 	}
+	defer s.changed()
 	u.action.stop()
 	u.scanning = false
 	u.qr = nil
@@ -256,6 +378,7 @@ func (a *App) startAccountQR(app bool) {
 	u.scanning = true
 	u.qr = nil
 	u.message = "正在请求官方二维码…"
+	s.changed()
 	client := s.client
 	expected := s.accountID()
 	go func() {
@@ -277,6 +400,7 @@ func (a *App) startAccountQR(app bool) {
 			return
 		}
 		a.Update(func() {
+			defer a.accountState().changed()
 			if !u.action.accepts(generation) {
 				return
 			}
@@ -310,15 +434,20 @@ func (a *App) startAccountQR(app bool) {
 			}
 			switch status {
 			case account.Confirmed:
-				a.Update(func() { a.acceptAccountQR(app, generation, web, session) })
+				a.Update(func() {
+					defer a.accountState().changed()
+					a.acceptAccountQR(app, generation, web, session)
+				})
 				return
 			case account.Expired, account.Cancelled:
 				a.accountQRFailure(app, generation, context.DeadlineExceeded)
 				return
 			case account.Scanned:
 				a.Update(func() {
+					defer a.accountState().changed()
 					if u.action.accepts(generation) {
 						u.message = "已扫码，请在手机核对账号与授权权限并确认。"
+						a.accountState().changed()
 					}
 				})
 			case account.Waiting:
@@ -339,11 +468,13 @@ func (a *App) startAccountQR(app bool) {
 }
 func (a *App) accountQRFailure(app bool, generation uint64, err error) {
 	a.Update(func() {
+		defer a.accountState().changed()
 		u := a.accountState().auth(app)
 		if !u.action.accepts(generation) {
 			return
 		}
 		u.action.stop()
+		a.accountState().changed()
 		u.scanning = false
 		u.qr = nil
 		u.consent = false
@@ -397,9 +528,11 @@ func (a *App) acceptAccountQR(app bool, generation uint64, web *account.Credenti
 			err = vault.SaveWeb(web)
 		}
 		a.Update(func() {
+			defer a.accountState().changed()
 			u.action.saving = false
 			u.action.stop()
 			u.consent = false
+			a.accountState().changed()
 			if err != nil {
 				u.message = accountError(err) + " 原登录状态未更改。"
 				return
@@ -437,11 +570,11 @@ func (a *App) clearAccountGames(codes ...string) {
 		a.resetCultivation(code)
 		a.resetChronicle(code)
 		g.action.stop()
-		g.roles = nil
-		g.selected = ""
+		g.setRoles(nil)
+		g.setSelectedRole("")
 		g.snapshot = nil
-		g.uigf = nil
-		g.pullsView = false
+		g.setUIGF(nil)
+		g.setPullsView(false)
 		g.message = ""
 		g.pool = ""
 	}
@@ -457,6 +590,7 @@ func (a *App) forgetAccount(app bool) {
 	u.action.busy = true
 	u.action.saving = true
 	u.message = "正在删除本机密钥环凭据…"
+	s.changed()
 	vault := s.vault
 	go func() {
 		var err error
@@ -465,9 +599,14 @@ func (a *App) forgetAccount(app bool) {
 		} else {
 			err = vault.ForgetWeb()
 		}
+		if err == nil {
+			_ = vault.ForgetVerification()
+		}
 		a.Update(func() {
+			defer a.accountState().changed()
 			u.action.saving = false
 			u.action.stop()
+			a.accountState().changed()
 			if err != nil {
 				u.message = accountError(err) + " 尚未退出，原凭据仍保留。"
 				return
@@ -507,6 +646,7 @@ func (a *App) loadAccountRoles(code string) {
 	// selectors but never overwrite a game currently syncing another selected role.
 	ctx, generation := g.action.begin(a.accountContext())
 	g.message = "正在获取国服角色…"
+	g.changed()
 	go func() {
 		var roles []account.Role
 		var err error
@@ -519,6 +659,7 @@ func (a *App) loadAccountRoles(code string) {
 			if !g.action.accepts(generation) {
 				return
 			}
+			defer g.changed()
 			g.action.stop()
 			if err != nil {
 				g.message = accountError(err)
@@ -533,11 +674,11 @@ func (a *App) loadAccountRoles(code string) {
 				if target != code && dst.action.busy {
 					continue
 				}
-				dst.roles = filterAccountRoles(roles, target)
-				dst.selected = ""
+				dst.setRoles(filterAccountRoles(roles, target))
+				dst.setSelectedRole("")
 				dst.snapshot = nil
 				if len(dst.roles) > 0 {
-					dst.selected = accountRoleLabel(dst.roles[0])
+					dst.setSelectedRole(accountRoleLabel(dst.roles[0]))
 					a.loadAccountSnapshot(target)
 				} else {
 					dst.message = "已授权，但未返回该游戏的国服角色。扫码成功不代表统计可用。"
@@ -584,10 +725,11 @@ func (a *App) loadAccountSnapshot(code string) {
 	s := a.accountState()
 	g := s.game(code)
 	g.snapshot = nil
-	g.uigf = nil
+	g.setUIGF(nil)
 	g.pullPool = ""
 	g.pullPage = 0
 	g.message = "已切换角色 · 点击同步更新记录"
+	g.changed()
 	r, ok := g.role()
 	aid := s.accountID()
 	if !ok || aid == "" {
@@ -598,6 +740,7 @@ func (a *App) loadAccountSnapshot(code string) {
 	go func() {
 		snap, err := store.Load(aid, accountSnapshotGame(code), r)
 		a.Update(func() {
+			defer g.changed()
 			if !g.action.accepts(generation) || ctx.Err() != nil {
 				return
 			}
@@ -634,6 +777,7 @@ func (a *App) syncAccountStats(code string) {
 	if code == "hk4e" {
 		g.message = "正在同步祈愿记录…"
 	}
+	g.changed()
 	go func() {
 		var snap *account.Snapshot
 		var err error
@@ -644,6 +788,7 @@ func (a *App) syncAccountStats(code string) {
 				a.Update(func() {
 					if g.action.accepts(generation) {
 						g.message = fmt.Sprintf("官方统计已处理 · 正在同步逐抽记录，已读取 %d 抽", n)
+						g.changed()
 					}
 				})
 			})
@@ -656,6 +801,7 @@ func (a *App) syncAccountStats(code string) {
 			if !g.action.accepts(generation) {
 				return
 			}
+			defer g.changed()
 			g.action.stop()
 			defer a.continueAccountSync(code)
 			if err != nil {
@@ -707,32 +853,45 @@ func accountError(err error) string {
 	return "无法完成官方请求，请检查网络并在官方 App 完成必要的安全验证后重试。"
 }
 
-func (a *App) renderAccountSidebar(c *ui.Context) {
+func (a *App) renderAccountSidebar() {
 	s := a.accountState()
-	label := "登录米哈游账号"
-	if s.accountID() != "" {
-		label = "米哈游账号 · 已登录"
+	if s.revision == nil {
+		s.revision = ui.NewSignal(0)
 	}
-	if s.loading {
-		label = "米哈游账号 · 读取中…"
-	}
-	if featureButton(c, label).Key("account-sidebar").FillWidth().Clicked() {
+	ui.Button("").Label("米游社账号").Key("account-sidebar").Style(style.Width(style.Fill), style.Gap(8)).OnClick(func() {
 		a.openAccount(a.SelectedCode)
 		s.manageAuth = true
-	}
+		s.changed()
+	}).Children(func() {
+		featureIcon("登录米游社账号", 17, style.Palette.Text)
+		ui.Text(func() string {
+			_ = s.revision.Get()
+			if s.loading {
+				return "米游社账号 · 读取中…"
+			}
+			if s.accountID() != "" {
+				return "米游社账号 · 已登录"
+			}
+			return "登录米游社账号"
+		})
+	})
 }
-func (a *App) renderStatsEntry(c *ui.Context, code string) {
+func (a *App) renderStatsEntry(code string) {
 	if !account.Game(code).Gacha {
 		return
 	}
 	label := map[string]string{"nap": "调频统计", "hkrpg": "跃迁统计", "hk4e": "祈愿记录"}[code]
-	if featureButton(c, label+" ›").Key("account-stats-entry").Height(44).Grow(1).MinWidth(180).Padding(10, 16).Radius(14).Clicked() {
+	featureButton(label+" ›").Key("account-stats-entry").Style(style.Height(44), style.Grow(1), style.MinWidth(180), style.Padding(10, 16), style.Radius(14)).OnClick(func() {
 		a.openAccount(code)
 		a.accountState().manageAuth = false
-	}
+		a.accountState().changed()
+	})
 }
-func (a *App) renderAccountPage(c *ui.Context, code string) bool {
+func (a *App) renderAccountPage(code string) bool {
 	s := a.accountState()
+	if s.revision == nil {
+		s.revision = ui.NewSignal(0)
+	}
 	if !s.show {
 		return false
 	}
@@ -740,183 +899,222 @@ func (a *App) renderAccountPage(c *ui.Context, code string) bool {
 	if accountSupported(code) {
 		s.tab = code
 	}
-	ui.Column(c).Key("account-page").Fill().Padding(24).Gap(12).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			pulls := s.tab == "nap" && s.game("nap").pullsView
-			back := "‹ 返回游戏详情"
-			if pulls {
-				back = "‹ 返回官方统计"
-			}
-			if featureButton(c, back).Padding(8, 12).Radius(14).Clicked() {
-				if pulls {
-					g := s.game("nap")
-					g.pullsView = false
-					g.uigf = nil
-				} else {
+	ui.Column().Key("account-page").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(12)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Show(func() bool { return s.tab != "nap" || !s.game("nap").pullsSelection().Get() }, func() {
+				featureButton("‹ 返回游戏详情").Style(style.Padding(8, 12), style.Radius(14)).OnClick(func() {
 					s.show = false
-				}
-			}
-			ui.Spacer(c)
-			ui.Row(c).Gap(10).Wrap().Children(func() {
-				if s.accountID() != "" {
-					ui.Text(c, "米哈游账号 · "+s.accountID()).FontSize(12).TextColor(c.Theme().TextMuted)
-				}
-				if featureButton(c, "刷新登录状态").FontSize(12).Disabled(s.loading || s.webUI.action.busy || s.appUI.action.busy).Clicked() {
+					s.changed()
+					a.routeChanged()
+				})
+			})
+			ui.Show(func() bool { return s.tab == "nap" && s.game("nap").pullsSelection().Get() }, func() {
+				featureButton("‹ 返回官方统计").Style(style.Padding(8, 12), style.Radius(14)).OnClick(func() {
+					g := s.game("nap")
+					g.setPullsView(false)
+					g.setUIGF(nil)
+				})
+			})
+			ui.Spacer()
+			ui.Row().Style(style.Gap(10), style.Wrap(true)).Children(func() {
+				ui.Show(func() bool { _ = s.revision.Get(); return s.accountID() != "" }, func() {
+					ui.Text(func() string { _ = s.revision.Get(); return "米哈游账号 · " + s.accountID() }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
+				featureButton("刷新登录状态").Style(style.FontSize(12)).Disabled(func() bool {
+					_ = s.revisionSignal().Get()
+					return s.loading || s.webUI.action.busy || s.appUI.action.busy
+				}).OnClick(func() {
 					a.restoreAccount()
-				}
-				if s.accountID() != "" && featureButton(c, "账号设置").FontSize(12).Clicked() {
-					s.manageAuth = true
-				}
+				})
+				ui.Show(func() bool { _ = s.revision.Get(); return s.accountID() != "" }, func() {
+					featureButton("账号设置").Style(style.FontSize(12)).OnClick(func() { s.manageAuth = true; s.changed() })
+				})
 			})
 		})
-		desktopScroll(c, &s.scroll).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(14).Children(func() {
-				if s.message != "" {
-					ui.Text(c, s.message).FontSize(12).TextColor(c.Theme().TextMuted)
-				}
+		desktopScroll(&s.scroll).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(14)).Children(func() {
+				ui.Show(func() bool { _ = s.revision.Get(); return s.message != "" }, func() {
+					ui.Text(func() string { _ = s.revision.Get(); return s.message }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
 
-				if s.tab == "" || s.manageAuth || s.accountID() == "" || s.webUI.scanning || s.appUI.scanning || s.appUI.consent {
-					a.renderAccountAuth(c, false)
-					a.renderAccountAuth(c, true)
-				}
+				ui.Show(func() bool {
+					_ = s.revision.Get()
+					return s.tab == "" || s.manageAuth || s.accountID() == "" || s.webUI.scanning || s.appUI.scanning || s.appUI.consent
+				}, func() {
+					a.renderAccountAuth(false)
+					a.renderAccountAuth(true)
+				})
 				if s.tab != "" {
 					if s.cultivation {
-						a.renderCultivation(c, s.tab)
+						a.renderCultivation(s.tab)
 					} else if s.income {
-						a.renderIncome(c, s.tab)
+						a.renderIncome(s.tab)
 					} else if s.profile {
-						a.renderCharacters(c, s.tab)
+						a.renderCharacters(s.tab)
 					} else if s.chronicle {
-						a.renderChronicle(c, s.tab)
+						a.renderChronicle(s.tab)
 					} else {
 						if account.Game(s.tab).Gacha {
-							a.renderAccountGame(c, s.tab)
+							a.renderAccountGame(s.tab)
 						} else {
-							a.renderGameCapabilities(c, s.tab)
+							a.renderGameCapabilities(s.tab)
 						}
 					}
 				}
-				ui.Row(c).MarginTop(8).Children(func() {
-					if featureButton(c, "数据说明").FontSize(11).TextColor(c.Theme().TextMuted).Clicked() {
-						s.showDataNotes = !s.showDataNotes
-					}
+			})
+			ui.Row().Style(style.Margin(8, 0, 0, 0)).Children(func() {
+				featureButton("数据说明").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).OnClick(func() {
+					s.showDataNotes = !s.showDataNotes
+					s.changed()
 				})
-				if s.showDataNotes {
-					if s.cultivation {
-						ui.Text(c, "计划保存在本机；只计算官方材料需求，不修改游戏等级、不消耗材料。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-					} else if s.income {
-						ui.Text(c, "官方历史收入统计，不是当前余额；月份以北京时间计，数据可能延迟。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-					} else if s.profile {
-						ui.Text(c, "账号概览和角色装备来自米游社官方战绩，只读查询。数据是标有时间的快照，不代表游戏内实时状态；未返回字段显示暂不支持，验证受限时保留旧数据。命座/星魂/影画角标仅展示官方明确值，未知不显示为0。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-					} else {
-						ui.Text(c, "不启动游戏、不读取浏览器 Cookie；凭据仅存系统密钥环。绝区零／星铁默认展示官方汇总与高稀有记录；绝区零的逐抽与 UIGF 在二级入口单独管理。原神保存接口可见逐抽，首次同步可能缺更早历史；首个五星间隔只表示已知抽数。原神 UP 按国服历史卡池时间与名单匹配（社区数据），未知不标；集录不判断定轨命中。分页结束不代表历史完整，当前抽数不等于官方保底。").FontSize(11).TextColor(c.Theme().TextMuted)
-					}
+			})
+			ui.Show(func() bool { _ = s.revision.Get(); return s.showDataNotes }, func() {
+				if s.cultivation {
+					ui.Text("计划保存在本机；只计算官方材料需求，不修改游戏等级、不消耗材料。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				} else if s.income {
+					ui.Text("官方历史收入统计，不是当前余额；月份以北京时间计，数据可能延迟。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				} else if s.profile {
+					ui.Text("账号概览和角色装备来自米游社官方战绩，只读查询。数据是标有时间的快照，不代表游戏内实时状态；未返回字段显示暂不支持，验证受限时保留旧数据。命座/星魂/影画角标仅展示官方明确值，未知不显示为0。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				} else {
+					ui.Text("不启动游戏、不读取浏览器 Cookie；凭据仅存系统密钥环。绝区零／星铁默认展示官方汇总与高稀有记录；绝区零的逐抽与 UIGF 在二级入口单独管理。原神保存接口可见逐抽，首次同步可能缺更早历史；首个五星间隔只表示已知抽数。原神 UP 按国服历史卡池时间与名单匹配（社区数据），未知不标；集录不判断定轨命中。分页结束不代表历史完整，当前抽数不等于官方保底。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				}
 			})
 		})
 	})
 	return true
 }
-func (a *App) renderAccountAuth(c *ui.Context, app bool) {
+func (a *App) renderAccountAuth(app bool) {
 	s := a.accountState()
 	u := s.auth(app)
-	signed := s.web != nil
 	title := "米游社网页登录 · 绝区零官方调频"
 	if app {
-		signed = s.session != nil
 		title = "App 授权 · 五款游戏账号数据"
 	}
-	ui.Column(c).Key(fmt.Sprintf("account-auth-%t", app)).Gap(8).Padding(14).Radius(18).Background(c.Theme().Surface).Children(func() {
-		ui.Text(c, title).FontSize(17)
+	if u.consentSignal == nil {
+		u.consentSignal = ui.NewSignal(u.consent)
+	}
+	consentSignal := u.consentSignal
+	ui.Column().Key(fmt.Sprintf("account-auth-%t", app)).Style(style.Gap(8), style.Padding(14), style.Radius(18), style.Background(style.Palette.Surface)).Children(func() {
+		ui.Text(title).Style(style.FontSize(17))
 		if app {
-			ui.Text(c, "SToken 是 App 账号级凭据，并非抽卡专用只读权限。仅在明确同意后生成二维码，仍需手机确认；不申请 Game Token。")
+			ui.Text("SToken 是 App 账号级凭据，并非抽卡专用只读权限。仅在明确同意后生成二维码，仍需手机确认；不申请 Game Token。")
 		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			label := "扫码登录"
-			if signed {
-				label = "重新扫码"
-			}
-			if app {
-				label = "授权 App 账号…"
-			}
-			if featureButton(c, label).Disabled(s.authBlocked() || u.scanning).Clicked() {
+		ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+			ui.Dynamic(func() {
+				_ = s.revision.Get()
+				signed := s.web != nil
 				if app {
-					u.consent = true
-				} else {
-					a.startAccountQR(false)
+					signed = s.session != nil
 				}
-			}
-			if featureButton(c, "删除本机此项凭据").Disabled(s.authBlocked()).Clicked() {
-				a.forgetAccount(app)
-			}
-			if u.scanning && featureButton(c, "取消本次扫码").Disabled(u.action.saving).Clicked() {
-				a.cancelAccountQR(app)
-			}
-		})
-		if app && u.consent && !u.scanning && !u.action.saving {
-			ui.Column(c).Gap(8).Children(func() {
-				ui.Text(c, "是否授予账号级 SToken，用于星铁官方跃迁统计与原神祈愿、绝区零逐抽？这不是只读授权。删除本机凭据不等于官方服务端吊销。")
-				ui.Row(c).Gap(8).Wrap().Children(func() {
-					if featureButton(c, "我了解权限，生成 App 二维码").Disabled(s.authBlocked()).Clicked() {
-						a.startAccountQR(true)
-					}
-					if featureButton(c, "暂不授权").Clicked() {
-						u.consent = false
+				label := "扫码登录"
+				if signed {
+					label = "重新扫码"
+				}
+				if app {
+					label = "授权 App 账号…"
+				}
+				featureButton(label).Disabled(func() bool { _ = s.revision.Get(); return s.authBlocked() || u.scanning }).OnClick(func() {
+					if app {
+						u.consent = true
+						consentSignal.Set(true)
+						s.changed()
+					} else {
+						a.startAccountQR(false)
 					}
 				})
+				featureButton("删除本机此项凭据").Disabled(func() bool { _ = s.revision.Get(); return s.authBlocked() }).OnClick(func() {
+					a.forgetAccount(app)
+				})
+				if u.scanning {
+					featureButton("取消本次扫码").Disabled(func() bool { _ = s.revision.Get(); return u.action.saving }).OnClick(func() { a.cancelAccountQR(app) })
+				}
 			})
-		}
-		if u.qr != nil {
+		})
+		ui.Show(func() bool {
+			_ = s.revision.Get()
+			return app && consentSignal.Get() && !u.scanning && !u.action.saving
+		}, func() {
+			ui.Column().Style(style.Gap(8)).Children(func() {
+				ui.Text("是否授予账号级 SToken，用于星铁官方跃迁统计与原神祈愿、绝区零逐抽？这不是只读授权。删除本机凭据不等于官方服务端吊销。")
+				ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+					featureButton("我了解权限，生成 App 二维码").Disabled(func() bool { _ = s.revision.Get(); return s.authBlocked() }).OnClick(func() {
+						a.startAccountQR(true)
+					})
+					featureButton("暂不授权").OnClick(func() { u.consent = false; consentSignal.Set(false); s.changed() })
+				})
+			})
+		})
+		ui.Show(func() bool { _ = s.revision.Get(); return u.qr != nil }, func() {
 			w, h := u.qr.Size()
-			ui.Image(c, u.qr).Size(float32(w), float32(h))
-			ui.Text(c, "仅用米游社 App 扫码；请核对手机上的账号和权限提示。")
+			ui.Image(u.qr).Style(style.Width(float32(w)), style.Height(float32(h)))
+			ui.Text("仅用米游社 App 扫码；请核对手机上的账号和权限提示。")
+		})
+		ui.Show(func() bool { _ = s.revision.Get(); return u.message != "" }, func() {
+			ui.Text(func() string { _ = s.revision.Get(); return u.message }).Style(style.FontSize(13))
+		})
+	})
+}
+func (a *App) renderAccountGame(code string) {
+	s := a.accountState()
+	g := s.game(code)
+	ui.Show(func() bool {
+		_ = s.revision.Get()
+		if code == "nap" {
+			return s.web != nil || s.session != nil
 		}
-		if u.message != "" {
-			ui.Text(c, u.message).FontSize(13)
+		return s.session != nil
+	}, func() {
+		if code == "nap" {
+			ui.Show(func() bool { return g.pullsSelection().Get() }, func() {
+				ui.Dynamic(func() {
+					_ = g.revisionSignal().Get()
+					a.renderZZZPulls(g)
+				})
+			}, func() {
+				a.renderAccountGameStatistics(code, g, s)
+			})
+			return
+		}
+		a.renderAccountGameStatistics(code, g, s)
+	}, func() {
+		title := map[string]string{"nap": "调频统计", "hkrpg": "跃迁统计", "hk4e": "祈愿记录"}[code]
+		ui.Text(title).Style(style.FontSize(26), style.FontWeight(style.Bold))
+		if code == "nap" {
+			ui.Text("请先使用上方米游社网页登录，读取绝区零角色与官方调频汇总。")
+		} else {
+			ui.Text("此入口需要上方可选的 App 授权。已有系统密钥环授权可直接使用，无需再次扫码。")
 		}
 	})
 }
-func (a *App) renderAccountGame(c *ui.Context, code string) {
-	s := a.accountState()
-	g := s.game(code)
-	signed := s.session != nil
-	if code == "nap" {
-		signed = s.web != nil || s.session != nil
+
+func (a *App) renderAccountGameStatistics(code string, g *accountGameUI, s *accountUIState) {
+	if g.revision == nil {
+		g.revision = ui.NewSignal(0)
 	}
-	if !signed {
-		title := map[string]string{"nap": "调频统计", "hkrpg": "跃迁统计", "hk4e": "祈愿记录"}[code]
-		ui.Text(c, title).FontSize(26).Bold()
-		if code == "nap" {
-			ui.Text(c, "请先使用上方米游社网页登录，读取绝区零角色与官方调频汇总。")
-		} else {
-			ui.Text(c, "此入口需要上方可选的 App 授权。已有系统密钥环授权可直接使用，无需再次扫码。")
-		}
-		return
-	}
-	if code == "nap" && g.pullsView {
-		a.renderZZZPulls(c, g)
-		return
-	}
-	accent := gachaAccent(c)
-	ink := ui.Hex("#FFFFFF")
+	c := ui.Current()
+	accent := gachaAccent()
+
+	ink := style.Hex("#FFFFFF")
 	if c.Theme().Dark {
-		ink = ui.Hex("#102E2A")
+		ink = style.Hex("#102E2A")
 	}
-	ui.Column(c).FillWidth().Gap(16).Padding(22).Radius(24).Background(accent.Alpha(.07)).Border(1, accent.Alpha(.15)).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				ui.Text(c, "官方统计").FontSize(11).TextColor(accent)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(16), style.Padding(22), style.Radius(24), style.Background(accent.Alpha(.07)), style.BorderWidth(1), style.BorderColor(accent.Alpha(.15))).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
+				ui.Text("官方统计").Style(style.FontSize(11), style.TextColor(accent))
 				title := map[string]string{"nap": "调频统计", "hkrpg": "跃迁统计", "hk4e": "祈愿记录"}[code]
-				ui.Text(c, title).FontSize(26).Bold()
-				updated := "同步后，记录将保存到本机"
-				if g.snapshot != nil && g.snapshot.Updated != 0 {
-					updated = "更新于 " + time.Unix(g.snapshot.Updated, 0).Local().Format("2006.01.02 15:04")
-				}
-				ui.Text(c, updated).FontSize(12).TextColor(c.Theme().TextMuted)
+				ui.Text(title).Style(style.FontSize(26), style.FontWeight(style.Bold))
+				ui.Text(func() string {
+					_ = g.revision.Get()
+					if g.snapshot != nil && g.snapshot.Updated != 0 {
+						return "更新于 " + time.Unix(g.snapshot.Updated, 0).Local().Format("2006.01.02 15:04")
+					}
+					return "同步后，记录将保存到本机"
+				}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
-			gachaBadge(c, "本地档案", accent)
+			gachaBadge("本地档案", accent)
 		})
-		ui.Row(c).FillWidth().Gap(8).Wrap().Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true)).Children(func() {
 			label := "同步官方统计"
 			if code == "nap" {
 				label = "同步抽卡记录"
@@ -924,60 +1122,66 @@ func (a *App) renderAccountGame(c *ui.Context, code string) {
 			if code == "hk4e" {
 				label = "同步祈愿记录"
 			}
-			if code == "nap" && g.pullsView {
-				return
-			}
-			if featureButton(c, label).Padding(10, 16).Radius(14).Background(accent).TextColor(ink).Disabled(g.action.busy || s.authBlocked() || len(g.roles) == 0).Clicked() {
+			featureButton(label).Style(style.Padding(10, 16), style.Radius(14), style.Background(accent), style.TextColor(ink)).Disabled(func() bool {
+				_ = g.revision.Get()
+				_ = s.revisionSignal().Get()
+				return g.action.busy || s.authBlocked() || len(g.roles) == 0
+			}).OnClick(func() {
 				a.syncAccountStats(code)
-			}
+			})
 
-			labels := []string{}
-			for _, r := range g.roles {
-				labels = append(labels, accountRoleLabel(r))
-			}
-			if len(labels) > 0 {
-				if ui.Select(c.Key("account-role-"+code), &g.selected, labels).Disabled(g.action.busy).Changed() {
+			ui.Show(func() bool { return g.rolesAvailable().Get() }, func() {
+				ui.Select(g.roleSelection(), func() []string {
+					labels := make([]string, 0, len(g.roles))
+					for _, role := range g.roles {
+						labels = append(labels, accountRoleLabel(role))
+					}
+					return labels
+				}).Key("account-role-" + code).Disabled(func() bool { _ = g.revision.Get(); return g.action.busy }).OnChange(func() {
+					g.acceptRoleSelection()
 					a.loadAccountSnapshot(code)
-				}
-			} else {
-				ui.Text(c, "暂无可选角色")
-			}
-			if featureButton(c, "刷新角色").Disabled(g.action.busy || s.authBlocked()).Clicked() {
+				})
+			}, func() {
+				ui.Text("暂无可选角色")
+			})
+			featureButton("刷新角色").Disabled(func() bool {
+				_ = g.revision.Get()
+				_ = s.revisionSignal().Get()
+				return g.action.busy || s.authBlocked()
+			}).OnClick(func() {
 				a.loadAccountRoles(code)
-			}
-			if code == "nap" && featureButton(c, "逐抽记录 ›").Clicked() {
-				g.pullsView = true
-				g.uigf = nil
+			})
+			if code == "nap" {
+				featureButton("逐抽记录 ›").OnClick(func() { g.setPullsView(true); g.setUIGF(nil) })
 			}
 		})
 	})
-	if g.action.busy {
-		ui.Text(c, "正在后台处理… 可切换游戏，更新／下载任务不受影响。")
-	}
-	if g.message != "" {
-		ui.Text(c, g.message).FontSize(12).TextColor(c.Theme().TextMuted)
-	}
+	ui.Show(func() bool { _ = g.revision.Get(); return g.action.busy }, func() {
+		ui.Text("正在后台处理… 可切换游戏，更新／下载任务不受影响。")
+	})
+	ui.Show(func() bool { _ = g.revision.Get(); return g.message != "" }, func() {
+		ui.Text(func() string { _ = g.revision.Get(); return g.message }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+	})
 	if code == "nap" {
-		if g.pullsView {
-			a.renderZZZPulls(c, g)
-			return
-		}
 		if s.web == nil {
-			ui.Text(c, "官方统计需要网页登录；逐抽可使用已有 App 授权。")
+			ui.Text("官方统计需要网页登录；逐抽可使用已有 App 授权。")
 		}
 	} else {
-		a.renderUIGF(c, code, g)
+		a.renderUIGF(code, g)
 	}
-	if code == "nap" && g.snapshot != nil && g.snapshot.Updated == 0 && len(g.snapshot.Pools) == 0 {
-		ui.Text(c, "尚未同步官方统计；逐抽记录单独保存，不计入官方汇总。").TextColor(c.Theme().TextMuted)
-		return
-	}
-	if g.snapshot != nil {
-		a.renderAccountSnapshot(c, g)
-		if code == "hkrpg" {
-			a.renderImportedPulls(c, g, code)
+	ui.Dynamic(func() {
+		_ = g.revision.Get()
+		if code == "nap" && g.snapshot != nil && g.snapshot.Updated == 0 && len(g.snapshot.Pools) == 0 {
+			ui.Text("尚未同步官方统计；逐抽记录单独保存，不计入官方汇总。").Style(style.TextColor(style.Palette.TextMuted))
+			return
 		}
-	}
+		if g.snapshot != nil {
+			a.renderAccountSnapshot(g)
+			if code == "hkrpg" {
+				a.renderImportedPulls(g, code)
+			}
+		}
+	})
 }
 
 func accountText(v any) string {
@@ -1028,10 +1232,13 @@ func accountValue(o account.Object, keys ...string) string {
 	}
 	return "—"
 }
-func accountMetrics(c *ui.Context, o account.Object, fields ...string) {
-	ui.Row(c).Gap(20).Wrap().Children(func() {
+func accountMetrics(o account.Object, fields ...string) {
+	ui.Row().Style(style.Gap(20), style.Wrap(true)).Children(func() {
 		for i := 0; i+1 < len(fields); i += 2 {
-			ui.Column(c).Gap(4).Children(func() { ui.Text(c, fields[i]).FontSize(12); ui.Text(c, accountText(o[fields[i+1]])).FontSize(20) })
+			ui.Column().Style(style.Gap(4)).Children(func() {
+				ui.Text(fields[i]).Style(style.FontSize(12))
+				ui.Text(accountText(o[fields[i+1]])).Style(style.FontSize(20))
+			})
 		}
 	})
 }
@@ -1042,14 +1249,14 @@ var accountZZZPools = []struct {
 }{{2, "独家频道"}, {3, "音擎频道"}, {1, "常驻频道"}, {5, "邦布频道"}, {102, "角色复刻"}, {103, "音擎复刻"}}
 var accountStarNames = []string{"限定角色", "限定光锥", "联动角色", "联动光锥", "新手跃迁", "常驻跃迁"}
 
-func (a *App) renderAccountSnapshot(c *ui.Context, g *accountGameUI) {
+func (a *App) renderAccountSnapshot(g *accountGameUI) {
 	snap := g.snapshot
 	if snap.Kind == account.GenshinRecords {
-		a.renderAccountGenshin(c, g, snap)
+		a.renderAccountGenshin(g, snap)
 	} else if snap.Kind == account.StarRailStatistics {
-		a.renderAccountStar(c, g, snap)
+		a.renderAccountStar(g, snap)
 	} else {
-		a.renderAccountZZZ(c, g, snap)
+		a.renderAccountZZZ(g, snap)
 	}
 }
 func accountPoolState(v any) string {
@@ -1063,101 +1270,105 @@ func accountPoolState(v any) string {
 	}
 	return "官方记录"
 }
-func (a *App) renderAccountStar(c *ui.Context, g *accountGameUI, snap *account.Snapshot) {
+func (a *App) renderAccountStar(g *accountGameUI, snap *account.Snapshot) {
+	c := ui.Current()
 	kinds := account.StarRailPools()
 	if g.pool == "" {
 		g.pool = kinds[0]
 	}
 	// index/brief field names can evolve; display only explicit official fields,
 	// never derive totals by expanding five-star intervals into fictional pulls.
-	renderStarSummary(c, snap)
-	gachaPanel(c, func() {
-		gachaPanelTitle(c, "卡池统计", "选择卡池，查看高稀有度记录", "五星历史")
-		gachaPoolTabs(c, &g.pool, kinds, accountStarNames)
-		var selected *account.StarPool
-		for i := range snap.StarPools {
-			if snap.StarPools[i].Type == g.pool {
-				selected = &snap.StarPools[i]
-				break
-			}
-		}
-		if selected == nil {
-			gachaEmpty(c, "暂无该池的官方快照。历史可能不完整。")
-			return
-		}
-		pool := selected
-		if !pool.Complete {
-			ui.Text(c, "同步未完成").FontSize(12).TextColor(c.Theme().TextMuted)
-		}
-		cards := accountObjects(pool.Stat["cards"])
-		if len(cards) == 0 {
-			gachaEmpty(c, "暂无卡池汇总")
-		}
-		if len(cards) > 0 {
-			ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-				gachaChannelMetric(c, "跃迁次数", gachaCardTotal(cards, "total_count"), gachaAccent(c))
-				gachaChannelMetric(c, "UP 数量", gachaCardTotal(cards, "up_count"), zzzRarityTone("3", c.Theme().Dark))
-				gachaChannelMetric(c, "已保存五星", fmt.Sprint(len(pool.FiveStar)), gachaGold(c))
-			})
-			ui.Text(c, "次数与 UP 数量为已返回卡池汇总；五星条数为本机保存记录。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-		}
-		progress := []string{}
-		for _, row := range pool.Progress {
-			if n, ok := gachaCount(row, "gacha_count"); ok {
-				progress = append(progress, fmt.Sprint(n))
-			}
-		}
-		pity := 90
-		if g.pool == "GachaType_EquipmentUp" || g.pool == "GachaType_CollabEquipmentUp" {
-			pity = 80
-		}
-		if g.pool == "GachaType_Newbie" {
-			pity = 0
-		}
-		renderGachaLuck(c, gachaLuckFromRecords(pool.FiveStar, "gacha_count", pity, false), "五星")
-		gachaCurrentProgress(c, progress, "官方当前记录进度")
-		gachaCountLegend(c, "出五星抽数")
-		ui.Text(c, fmt.Sprintf("官方五星记录 · 本机保存 %d 条", len(pool.FiveStar))).FontSize(17).Bold()
-		ui.Text(c, "缺少真实时间时按记录 ID 推算约略小时与版本，仅供参考，可能存在小时级误差；临近版本切换保留未确认，真实时间优先。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-		if len(pool.FiveStar) == 0 && len(cards) == 0 {
-			gachaEmpty(c, "暂无五星记录")
-		}
-		scale := 90
-		if g.pool == "GachaType_EquipmentUp" || g.pool == "GachaType_CollabEquipmentUp" {
-			scale = 80
-		}
-		for _, group := range starVersionGroups(account.StarRailRecordsWithTimes(snap, pool), cards, snap.Role.Region) {
-			ui.Column(c).FillWidth().Gap(10).Children(func() {
-				gachaVersionHeading(c, "hkrpg", group.version)
-				for _, row := range group.rows {
-					if group.version != "" && accountText(row["time"]) == "—" && accountText(row["estimated_version"]) != "—" {
-						ui.Row(c).Children(func() { gachaBadge(c, "含推定版本记录 · ID 推算", c.Theme().Accent) })
-						break
-					}
+	renderStarSummary(snap)
+	gachaPanel(func() {
+		gachaPanelTitle("卡池统计", "选择卡池，查看高稀有度记录", "五星历史")
+		gachaPoolTabs(g, kinds, accountStarNames)
+		ui.Dynamic(func() {
+			_ = g.poolSelection().Get()
+			var selected *account.StarPool
+			for i := range snap.StarPools {
+				if snap.StarPools[i].Type == g.pool {
+					selected = &snap.StarPools[i]
+					break
 				}
-				for _, card := range group.cards {
-					ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, accountValue(card, "pool_name", "name")).FontSize(14).Bold().Wrap()
-						gachaBadge(c, "跃迁 "+accountText(card["total_count"])+" 抽", gachaAccent(c))
-						gachaBadge(c, "UP "+accountText(card["up_count"]), gachaGold(c))
-						if item := accountObject(card["up_item"]); item != nil {
-							gachaBadge(c, "UP："+accountValue(item, "name"), gachaGold(c))
+			}
+			if selected == nil {
+				gachaEmpty("暂无该池的官方快照。历史可能不完整。")
+				return
+			}
+			pool := selected
+			if !pool.Complete {
+				ui.Text("同步未完成").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}
+			cards := accountObjects(pool.Stat["cards"])
+			if len(cards) == 0 {
+				gachaEmpty("暂无卡池汇总")
+			}
+			if len(cards) > 0 {
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(10)).Children(func() {
+					gachaChannelMetric("跃迁次数", gachaCardTotal(cards, "total_count"), gachaAccent())
+					gachaChannelMetric("UP 数量", gachaCardTotal(cards, "up_count"), zzzRarityTone("3", c.Theme().Dark))
+					gachaChannelMetric("已保存五星", fmt.Sprint(len(pool.FiveStar)), gachaGold())
+				})
+				ui.Text("次数与 UP 数量为已返回卡池汇总；五星条数为本机保存记录。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			}
+			progress := []string{}
+			for _, row := range pool.Progress {
+				if n, ok := gachaCount(row, "gacha_count"); ok {
+					progress = append(progress, fmt.Sprint(n))
+				}
+			}
+			pity := 90
+			if g.pool == "GachaType_EquipmentUp" || g.pool == "GachaType_CollabEquipmentUp" {
+				pity = 80
+			}
+			if g.pool == "GachaType_Newbie" {
+				pity = 0
+			}
+			renderGachaLuck(gachaLuckFromRecords(pool.FiveStar, "gacha_count", pity, false), "五星")
+			gachaCurrentProgress(progress, "官方当前记录进度")
+			gachaCountLegend("出五星抽数")
+			ui.Textf("官方五星记录 · 本机保存 %d 条", len(pool.FiveStar)).Style(style.FontSize(17), style.FontWeight(style.Bold))
+			ui.Text("缺少真实时间时按记录 ID 推算约略小时与版本，仅供参考，可能存在小时级误差；临近版本切换保留未确认，真实时间优先。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			if len(pool.FiveStar) == 0 && len(cards) == 0 {
+				gachaEmpty("暂无五星记录")
+			}
+			scale := 90
+			if g.pool == "GachaType_EquipmentUp" || g.pool == "GachaType_CollabEquipmentUp" {
+				scale = 80
+			}
+			for _, group := range starVersionGroups(account.StarRailRecordsWithTimes(snap, pool), cards, snap.Role.Region) {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+					gachaVersionHeading("hkrpg", group.version)
+					for _, row := range group.rows {
+						if group.version != "" && accountText(row["time"]) == "—" && accountText(row["estimated_version"]) != "—" {
+							ui.Row().Children(func() { gachaBadge("含推定版本记录 · ID 推算", style.Palette.Accent) })
+							break
 						}
-					})
-				}
-				if group.version == "" {
-					ui.Text(c, "这些记录缺少可确认的版本：ID 规则不适用、临近版本切换或版本日历未覆盖。推算不作为官方时间，不按角色或汇总强行归组。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-				}
-				if len(group.rows) == 0 {
-					ui.Text(c, "该版本仅有卡池汇总，暂无能确认归属的五星明细。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-				}
-				for _, row := range group.rows {
-					if item := accountObject(row["item"]); len(item) > 0 {
-						a.gachaRecord(c, row, item, "gacha_count", scale, "hkrpg")
 					}
-				}
-			})
-		}
-		// No timestamps are inferred from record IDs, version numbers or intervals.
+					for _, card := range group.cards {
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+							ui.Text(accountValue(card, "pool_name", "name")).Style(style.FontSize(14), style.FontWeight(style.Bold))
+							gachaBadge("跃迁 "+accountText(card["total_count"])+" 抽", gachaAccent())
+							gachaBadge("UP "+accountText(card["up_count"]), gachaGold())
+							if item := accountObject(card["up_item"]); item != nil {
+								gachaBadge("UP："+accountValue(item, "name"), gachaGold())
+							}
+						})
+					}
+					if group.version == "" {
+						ui.Text("这些记录缺少可确认的版本：ID 规则不适用、临近版本切换或版本日历未覆盖。推算不作为官方时间，不按角色或汇总强行归组。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					}
+					if len(group.rows) == 0 {
+						ui.Text("该版本仅有卡池汇总，暂无能确认归属的五星明细。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					}
+					for _, row := range group.rows {
+						if item := accountObject(row["item"]); len(item) > 0 {
+							a.gachaRecord(row, item, "gacha_count", scale, "hkrpg")
+						}
+					}
+				})
+			}
+			// No timestamps are inferred from record IDs, version numbers or intervals.
+		})
 	})
 }

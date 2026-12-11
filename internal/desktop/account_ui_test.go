@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,10 +37,11 @@ func (v *accountTestVault) SaveWeb(*account.Credential) error                  {
 func (v *accountTestVault) SaveApp(*account.Session) error                     { v.saves++; return nil }
 func (*accountTestVault) ForgetWeb() error                                     { return nil }
 func (*accountTestVault) ForgetApp() error                                     { return nil }
+func (*accountTestVault) ForgetVerification() error                            { return nil }
 func accountFixture(t *testing.T) (*App, *accountUIState) {
 	t.Helper()
 	a := &App{SelectedCode: "nap"}
-	s := &accountUIState{tab: "nap", show: true, games: map[string]*accountGameUI{}, vault: &accountTestVault{}, store: account.NewSnapshotStore(t.TempDir())}
+	s := &accountUIState{tab: "nap", show: true, games: map[string]*accountGameUI{}, revision: ui.NewSignal(0), vault: &accountTestVault{}, store: account.NewSnapshotStore(t.TempDir())}
 	accountUIs[a] = s
 	t.Cleanup(func() { delete(accountUIs, a) })
 	return a, s
@@ -176,7 +178,7 @@ func TestAccountRoleIsolationAndPrecision(t *testing.T) {
 }
 func TestAccountConsentWidgetAndReturnRouting(t *testing.T) {
 	a, s := accountFixture(t)
-	tt := ui.NewTester(func(c *ui.Context) { a.renderAccountPage(c, "nap") }, 1000, 1500)
+	tt := ui.NewTester(func() { a.renderAccountPage("nap") }, 1000, 1500)
 	if !tt.HasText("调频统计") || !tt.HasText("SToken 是 App 账号级凭据") {
 		t.Fatal("account page/permission warning missing")
 	}
@@ -207,7 +209,9 @@ func TestAccountStarWidgetsSeparateProgressAndNeverInventPulls(t *testing.T) {
 	a, s := accountFixture(t)
 	g := s.game("hkrpg")
 	g.snapshot = &account.Snapshot{Kind: account.StarRailStatistics, Role: account.Role{GameUID: "100"}, Updated: 1, Index: account.Object{"total_gacha_count": json.Number("150")}, StarPools: []account.StarPool{{Type: account.StarRailPools()[0], Complete: true, Stat: account.Object{"cards": []any{account.Object{"pool_name": "官方测试卡池", "version": "3.0", "total_count": json.Number("100"), "up_count": json.Number("1")}}}, FiveStar: []account.Object{{"item": account.Object{"name": "测试五星"}, "gacha_count": json.Number("75"), "is_up": true}}, Progress: []account.Object{{"gacha_count": json.Number("25")}}}}}
-	tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { a.renderAccountSnapshot(c, g) }) }, 1100, 1500)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.renderAccountSnapshot(g) })
+	}, 1100, 1500)
 	text := strings.Join(tt.Texts(), "\n")
 	for _, expected := range []string{"官方测试卡池", "测试五星", "75 抽", "当前记录进度 25 抽", "联动光锥"} {
 		if !strings.Contains(text, expected) {
@@ -226,7 +230,7 @@ func TestAccountStatsFollowCurrentGameWithoutCrossGameTabs(t *testing.T) {
 	s.web = &account.Credential{}
 	for _, code := range []string{"nap", "hkrpg", "hk4e", "hyg"} {
 		s.tab = "nap" // stale page must not leak after selecting another game
-		tt := ui.NewTester(func(c *ui.Context) { a.renderAccountPage(c, code) }, 1100, 1500)
+		tt := ui.NewTester(func() { a.renderAccountPage(code) }, 1100, 1500)
 		for _, title := range []struct{ code, text string }{{"nap", "调频统计"}, {"hkrpg", "跃迁统计"}, {"hk4e", "祈愿记录"}} {
 			if tt.HasText(title.text) != (code == title.code) {
 				t.Fatalf("%s leaked or lost %s", code, title.text)
@@ -245,7 +249,7 @@ func TestAccountZZZWidgetsOfficialSOnly(t *testing.T) {
 	g.roles = []account.Role{{GameUID: "100", GameBiz: "nap_cn"}}
 	g.selected = "100"
 	g.snapshot = &account.Snapshot{Kind: account.ZZZStatistics, Updated: 1, Index: account.Object{"total_gacha_count": json.Number("100")}, Pools: []account.Object{{"gacha_type": json.Number("2"), "version": "2.0", "next_s_cur_times": json.Number("20"), "cur_records": []any{account.Object{"item_id": "0", "count": "20"}, account.Object{"item_id": "99", "name": "测试 S 级", "count": "80", "record_time": json.Number("1730000000")}}}}}
-	tt := ui.NewTester(func(c *ui.Context) { a.renderAccountPage(c, "nap") }, 1100, 1500)
+	tt := ui.NewTester(func() { a.renderAccountPage("nap") }, 1100, 1500)
 	text := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(text, "测试 S 级") || !strings.Contains(text, "80 抽") || strings.Contains(text, "信号 #0") || strings.Contains(text, "2024-") {
 		t.Fatal("ZZZ official summary/record scope incorrect", text)

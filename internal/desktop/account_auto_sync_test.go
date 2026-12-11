@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -99,8 +100,12 @@ func TestAccountAutoSyncGatePolicy(t *testing.T) {
 	s.game("nap").profile.verification = &account.VerificationRequired{APIError: &account.APIError{Code: 10035}}
 	s.game("nap").profile.verificationKey = "overview"
 	v.inFlight = identity + "/overview"
-	if !a.autoVerifyAccountSync("nap") || !v.paused[identity] || !strings.Contains(v.current, "官方页面") {
-		t.Fatal("unsupported built-in verification attempted")
+	// ZZZ now has built-in verification (geetest v3), should not pause with official page fallback
+	if !a.autoVerifyAccountSync("nap") {
+		t.Fatal("ZZZ verification not attempted")
+	}
+	if v.paused[identity] && strings.Contains(v.current, "官方页面") {
+		t.Fatal("ZZZ still using official page fallback")
 	}
 }
 
@@ -139,13 +144,13 @@ func TestAccountAutoSyncPreview(t *testing.T) {
 	s.game("hkrpg").profile.verification = &account.VerificationRequired{APIError: &account.APIError{Code: 10035}}
 	s.game("hkrpg").profile.verificationKey = "overview"
 	v.current = "等待手动完成官方验证 · 成功后继续其余同步"
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Padding(24).Gap(16).Background(c.Theme().Background).Children(func() {
-			ui.Text(c, "星穹铁道 · 游戏详情").FontSize(24).Bold()
-			ui.Text(c, "演示数据 · 展示自动同步等待验证状态，非真实账号读数").FontSize(12)
-			a.renderAccountSyncStatus(c, "hkrpg")
-			a.renderOverview(c, "hkrpg")
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(16), style.Background(style.Palette.Background)).Children(func() {
+			ui.Text("星穹铁道 · 游戏详情").Style(style.FontSize(24), style.FontWeight(style.Bold))
+			ui.Text("演示数据 · 展示自动同步等待验证状态，非真实账号读数").Style(style.FontSize(12))
+			a.renderAccountSyncStatus("hkrpg")
+			a.renderOverview("hkrpg")
 		})
 	}, 820, 540)
 	if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {

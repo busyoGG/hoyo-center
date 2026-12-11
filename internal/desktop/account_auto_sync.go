@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 )
@@ -209,10 +210,16 @@ func accountSyncSectionName(code, section string) string {
 	}
 	return "官方数据"
 }
-func (a *App) renderAccountSyncStatus(c *ui.Context, code string) {
-	if v := a.accountSync[code]; v != nil && v.current != "" {
-		ui.Text(c, v.current).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-	}
+func (a *App) renderAccountSyncStatus(code string) {
+	ui.Text(func() string {
+		if a.pageRevision != nil {
+			_ = a.pageRevision.Get()
+		}
+		if v := a.accountSync[code]; v != nil {
+			return v.current
+		}
+		return ""
+	}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 }
 
 // Only a gate returned by the in-flight automatic task may open a window.
@@ -252,7 +259,7 @@ func (a *App) autoVerifyAccountSync(code string) bool {
 	if key != v.inFlight {
 		return true
 	}
-	if code != "hk4e" && code != "hkrpg" {
+	if code != "hk4e" && code != "hkrpg" && code != "nap" && code != "hyg" {
 		v.paused[identity] = true
 		v.current = "自动同步已暂停 · 该游戏请前往米游社官方页面完成验证"
 		return true

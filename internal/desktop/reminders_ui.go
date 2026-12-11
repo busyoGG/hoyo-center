@@ -9,6 +9,7 @@ import (
 	"github.com/busyoGG/hoyo-center/internal/broadcasts"
 	"github.com/busyoGG/hoyo-center/internal/reminders"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,7 +17,8 @@ type reminderUI struct {
 	loaded, started, show bool
 	settings              reminders.Settings
 	path, message, filter string
-	scroll                ui.ScrollState
+	scroll                *ui.ScrollState
+	revision              *ui.Signal[int]
 }
 
 func (a *App) reminderState() *reminderUI {
@@ -24,6 +26,9 @@ func (a *App) reminderState() *reminderUI {
 		a.reminders = &reminderUI{path: apppaths.Path("config", "reminders.json"), filter: "全部"}
 	}
 	v := a.reminders
+	if v.revision == nil {
+		v.revision = ui.NewSignal(0)
+	}
 	if !v.loaded {
 		var err error
 		v.settings, err = reminders.Load(v.path)
@@ -42,6 +47,7 @@ func (a *App) saveReminders() {
 	} else {
 		v.message = "提醒设置已保存"
 	}
+	v.revision.Set(v.revision.Peek() + 1)
 }
 func (a *App) initReminders() {
 	v := a.reminderState()
@@ -61,6 +67,9 @@ func (a *App) initReminders() {
 					if !a.exiting {
 						a.refreshBroadcasts(broadcasts.Games, false)
 						a.pollReminders(time.Now())
+						if a.reminders.show {
+							a.reminders.revision.Set(a.reminders.revision.Peek() + 1)
+						}
 						if a.Window != nil {
 							a.Window.Invalidate()
 						}
@@ -172,168 +181,208 @@ func (a *App) openReminderCenter() {
 		s.show = false
 	}
 	a.reminderState().show = true
+	a.routeChanged()
 }
-func (a *App) renderReminderEntry(c *ui.Context) {
-	if ui.Button(c, "提醒中心 ›").Key("reminder-center-entry").FillWidth().Clicked() {
-		a.openReminderCenter()
+func (a *App) closeReminderCenter() {
+	if a.reminders != nil && a.reminders.show {
+		a.reminders.show = false
+		a.routeChanged()
 	}
 }
-func (a *App) renderReminderCenter(c *ui.Context) bool {
+func (a *App) renderReminderEntry() {
+	ui.Button("提醒中心 ›").Key("reminder-center-entry").Style(style.Width(style.Fill)).OnClick(func() {
+		a.openReminderCenter()
+	})
+}
+func (a *App) renderReminderCenter() bool {
 	v := a.reminderState()
+	if a.appearanceRevision == nil {
+		a.appearanceRevision = ui.NewSignal(0)
+	}
 	if !v.show {
 		return false
 	}
-	now := time.Now()
-	items := a.reminderItems(now)
-	desktopScroll(c.Key("reminder-center"), &v.scroll).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(24).Gap(18).Children(func() {
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				if ui.Button(c, "‹ 返回详情").Clicked() {
-					v.show = false
-				}
-				ui.Text(c, "提醒中心").FontSize(24).Bold()
-				ui.Spacer(c)
-				ui.Text(c, fmt.Sprintf("%d 项提醒", len(items))).FontSize(12).TextColor(c.Theme().TextMuted)
-			})
-			ui.Text(c, "官方前瞻＋当前角色日历与便笺 · 按提醒时间排序 · 应用退出后不再提醒").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-			ui.Column(c).FillWidth().Padding(18).Gap(14).Radius(20).Background(c.Theme().Surface).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "桌面提醒").FontSize(17).Bold()
-					ui.Spacer(c)
-					if ui.Switch(c, &v.settings.Desktop).Label("启用桌面通知").Changed() {
-						a.saveReminders()
-					}
+	selectedFilter := ui.NewSignal(v.filter)
+	message := ui.NewSignal(v.message)
+	settingsRevision := ui.NewSignal(0)
+	tick := ui.NewSignal(0)
+	quiet := ui.NewSignal(v.settings.Quiet)
+	save := func() {
+		a.saveReminders()
+		message.Set(v.message)
+		settingsRevision.Set(settingsRevision.Peek() + 1)
+	}
+	c := ui.Current()
+	var cancel func()
+	var schedule func()
+	schedule = func() { cancel = c.After(time.Minute, func() { tick.Set(tick.Peek() + 1); schedule() }) }
+	schedule()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	desktopScroll(&v.scroll).Key("reminder-center-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(24), style.Gap(18)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Button("‹ 返回详情").OnClick(func() {
+					a.closeReminderCenter()
 				})
-				ui.Text(c, "前瞻开播前 15 分钟提醒，无需登录；便笺使用 15 分钟内的快照。桌面通知与免打扰设置同样生效。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-				ui.Row(c).Wrap().Gap(16).Children(func() {
+				ui.Text("提醒中心").Style(style.FontSize(24), style.FontWeight(style.Bold))
+				ui.Spacer()
+				ui.Text(func() string {
+					_ = v.revision.Get()
+					return fmt.Sprintf("%d 项提醒", len(a.reminderItems(time.Now())))
+				}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			})
+			ui.Text("官方前瞻＋当前角色日历与便笺 · 按提醒时间排序 · 应用退出后不再提醒").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Gap(14), style.Radius(20), style.Background(style.Palette.Surface)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+					ui.Text("桌面提醒").Style(style.FontSize(17), style.FontWeight(style.Bold))
+					ui.Spacer()
+					desktop := ui.NewSignal(v.settings.Desktop)
+					ui.Switch(desktop, "启用桌面通知").OnChange(func() { v.settings.Desktop = desktop.Peek(); save() })
+				})
+				ui.Text("前瞻开播前 15 分钟提醒，无需登录；便笺使用 15 分钟内的快照。桌面通知与免打扰设置同样生效。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Row().Style(style.Wrap(true), style.Gap(16)).Children(func() {
 					for _, opt := range []struct {
 						label string
 						value *bool
 					}{{"前瞻直播", &v.settings.Broadcasts}, {"活动", &v.settings.Events}, {"卡池", &v.settings.Banners}, {"周期挑战", &v.settings.Challenges}, {"便笺", &v.settings.Notes}} {
-						if ui.Checkbox(c, opt.value, opt.label).Changed() {
-							a.saveReminders()
-						}
+						checked := ui.NewSignal(*opt.value)
+						ui.Checkbox(checked, opt.label).OnChange(func() { *opt.value = checked.Peek(); save() })
 					}
 				})
-				ui.Row(c).FillWidth().Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "日历提前").FontSize(12)
-					lead := fmt.Sprintf("%d 小时", v.settings.LeadHours)
-					ui.Select(c, &lead, []string{"1 小时", "6 小时", "24 小时", "72 小时"}).OnChange(func() { fmt.Sscanf(lead, "%d 小时", &v.settings.LeadHours); a.saveReminders() })
-					if ui.Checkbox(c, &v.settings.Quiet, "免打扰").Changed() {
-						a.saveReminders()
-					}
-					start, end := fmt.Sprintf("%02d:00", v.settings.QuietStart), fmt.Sprintf("%02d:00", v.settings.QuietEnd)
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+					ui.Text("日历提前").Style(style.FontSize(12))
+					lead := ui.NewSignal(fmt.Sprintf("%d 小时", v.settings.LeadHours))
+					ui.Select(lead, []string{"1 小时", "6 小时", "24 小时", "72 小时"}).OnChange(func() { fmt.Sscanf(lead.Peek(), "%d 小时", &v.settings.LeadHours); save() })
+					ui.Checkbox(quiet, "免打扰").OnChange(func() { v.settings.Quiet = quiet.Peek(); save() })
+					start, end := ui.NewSignal(fmt.Sprintf("%02d:00", v.settings.QuietStart)), ui.NewSignal(fmt.Sprintf("%02d:00", v.settings.QuietEnd))
 					hours := []string{}
 					for h := 0; h < 24; h++ {
 						hours = append(hours, fmt.Sprintf("%02d:00", h))
 					}
-					ui.Select(c, &start, hours).Disabled(!v.settings.Quiet).OnChange(func() { fmt.Sscanf(start, "%d:00", &v.settings.QuietStart); a.saveReminders() })
-					ui.Text(c, "至")
-					ui.Select(c, &end, hours).Disabled(!v.settings.Quiet).OnChange(func() { fmt.Sscanf(end, "%d:00", &v.settings.QuietEnd); a.saveReminders() })
+					ui.Select(start, hours).Disabled(func() bool { return !quiet.Get() }).OnChange(func() { fmt.Sscanf(start.Peek(), "%d:00", &v.settings.QuietStart); save() })
+					ui.Text("至")
+					ui.Select(end, hours).Disabled(func() bool { return !quiet.Get() }).OnChange(func() { fmt.Sscanf(end.Peek(), "%d:00", &v.settings.QuietEnd); save() })
 				})
-				if v.message != "" {
-					ui.Text(c, v.message).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-				}
+				ui.Show(func() bool { return message.Get() != "" }, func() { ui.Text(message.Get).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)) })
 			})
-			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, filter := range []string{"全部", "前瞻直播", "活动", "卡池", "周期挑战", "便笺"} {
-					bg := c.Theme().Surface
-					if v.filter == filter {
-						bg = c.Theme().Accent.Alpha(.16)
+					name := filter
+					bg := func() style.Color {
+						if selectedFilter.Get() == name {
+							return style.Palette.Accent.Alpha(.16)
+						}
+						return style.Palette.Surface
 					}
-					if ui.Button(c, filter).Label("筛选" + filter).Background(bg).Clicked() {
-						v.filter = filter
-					}
+					ui.Button(filter).Label("筛选" + filter).Style(style.Background(bg)).OnClick(func() {
+						v.filter = name
+						selectedFilter.Set(name)
+					})
 				}
 			})
-			if len(items) == 0 {
-				ui.Column(c).FillWidth().Padding(24).Gap(10).Radius(20).Background(c.Theme().Surface).Children(func() {
-					ui.Text(c, "暂无可用提醒").FontSize(18).Bold()
-					ui.Text(c, "暂无已公布且可确认时间的前瞻。账号提醒需登录并刷新官方日历或便笺；未返回时间的项目不会编造提醒。").FontSize(13).Wrap()
-				})
-			}
-			shown := 0
-			for _, it := range items {
-				if v.filter != "全部" && v.filter != reminderKindName(it.Kind) {
-					continue
-				}
-				shown++
-				color := c.Theme().Accent
-				if it.End-now.Unix() <= 86400 {
-					color = ui.Hex("#ee9b83")
-				}
-				if it.Stale {
-					color = c.Theme().TextMuted
-				}
-				ui.Column(c.Key("reminder/"+it.ID)).FillWidth().Padding(18).Gap(10).Radius(18).Background(color.Alpha(.08)).Border(1, color.Alpha(.22)).Children(func() {
-					ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, reminderGameName(it.Code)+" · "+reminderKindName(it.Kind)).FontSize(11).TextColor(color)
-						ui.Spacer(c)
-						ui.Text(c, reminderItemRemaining(it, now)).FontSize(12).Bold().TextColor(color)
+			ui.Dynamic(func() {
+				currentFilter := selectedFilter.Get()
+				_ = settingsRevision.Get()
+				_ = tick.Get()
+				_ = v.revision.Get()
+				now := time.Now()
+				items := a.reminderItems(now)
+				if len(items) == 0 {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(24), style.Gap(10), style.Radius(20), style.Background(style.Palette.Surface)).Children(func() {
+						ui.Text("暂无可用提醒").Style(style.FontSize(18), style.FontWeight(style.Bold))
+						ui.Text("暂无已公布且可确认时间的前瞻。账号提醒需登录并刷新官方日历或便笺；未返回时间的项目不会编造提醒。").Style(style.FontSize(13))
 					})
-					ui.Text(c, it.Title).FontSize(17).Bold().Wrap()
-					ui.Text(c, time.Unix(it.End, 0).Local().Format("01-02 15:04")+" · "+it.Detail).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-					status := "列表可见 · 该分类桌面提醒已关闭"
-					if v.settings.Enabled(it.Kind) {
-						status = "桌面通知未开启"
-						if v.settings.Desktop {
-							status = "等待提醒时间"
-							if v.settings.InQuiet(now) {
-								status = "免打扰中"
-							}
-						}
-					}
-					if _, sent := v.settings.Sent[it.ID]; sent {
-						status = "已提醒"
-					}
-					if it.Stale {
-						status = "缓存已过期 · 请刷新，暂不发送通知"
-					}
-					ui.Text(c, status+" · 数据更新于 "+time.Unix(it.Updated, 0).Local().Format("01-02 15:04")).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-					if ui.Button(c, "查看并刷新 ›").FontSize(12).Clicked() {
-						v.show = false
-						a.SelectedCode = it.Code
-						if it.Kind == "broadcast" {
-							a.SelectGame(it.Code)
-						} else if it.Kind == "note" {
-							a.SelectGame(it.Code)
-						} else {
-							a.openChronicle(it.Code)
-							g := a.accountState().game(it.Code)
-							g.chronicle.tab = "event"
-							if it.Kind == "banner" {
-								g.chronicle.tab = "banner"
-							}
-						}
-					}
-				})
-			}
-			if shown == 0 && len(items) > 0 {
-				ui.Text(c, "此分类暂无提醒").FontSize(14).TextColor(c.Theme().TextMuted)
-			}
-			ui.Column(c).FillWidth().Padding(18).Gap(10).Radius(18).Background(c.Theme().Surface).Children(func() {
-				ui.Text(c, "更新提醒数据").FontSize(15).Bold()
-				ui.Text(c, "前瞻公告无需登录，缓存 6 小时后检查更新；账号数据不后台请求、不自动重试验证。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-				if featureButton(c, "刷新前瞻公告").Disabled(a.broadcastState().busy).Clicked() {
-					a.refreshBroadcasts(broadcasts.Games, true)
 				}
-				ui.Row(c).Wrap().Gap(10).Children(func() {
+				shown := 0
+				for _, it := range items {
+					if currentFilter != "全部" && currentFilter != reminderKindName(it.Kind) {
+						continue
+					}
+					shown++
+					cardColor := func() style.Color {
+						if a.appearanceRevision != nil {
+							_ = a.appearanceRevision.Get()
+						}
+						if it.Stale {
+							return style.Palette.TextMuted
+						}
+						if it.End-now.Unix() <= 86400 {
+							return style.Hex("#ee9b83")
+						}
+						return style.Palette.Accent
+					}
+					ui.Column().Key("reminder/"+it.ID).Style(style.Width(style.Fill), style.Padding(18), style.Gap(10), style.Radius(18), style.Background(func() style.Color { return cardColor().Alpha(.08) }), style.BorderWidth(1), style.BorderColor(func() style.Color { return cardColor().Alpha(.22) })).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+							ui.Text(reminderGameName(it.Code)+" · "+reminderKindName(it.Kind)).Style(style.FontSize(11), style.TextColor(cardColor))
+							ui.Spacer()
+							ui.Text(reminderItemRemaining(it, now)).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(cardColor))
+						})
+						ui.Text(it.Title).Style(style.FontSize(17), style.FontWeight(style.Bold))
+						ui.Text(time.Unix(it.End, 0).Local().Format("01-02 15:04")+" · "+it.Detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						status := "列表可见 · 该分类桌面提醒已关闭"
+						if v.settings.Enabled(it.Kind) {
+							status = "桌面通知未开启"
+							if v.settings.Desktop {
+								status = "等待提醒时间"
+								if v.settings.InQuiet(now) {
+									status = "免打扰中"
+								}
+							}
+						}
+						if _, sent := v.settings.Sent[it.ID]; sent {
+							status = "已提醒"
+						}
+						if it.Stale {
+							status = "缓存已过期 · 请刷新，暂不发送通知"
+						}
+						ui.Text(status+" · 数据更新于 "+time.Unix(it.Updated, 0).Local().Format("01-02 15:04")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+						ui.Button("查看并刷新 ›").Style(style.FontSize(12)).OnClick(func() {
+							v.show = false
+							if it.Kind == "broadcast" {
+								a.SelectGame(it.Code)
+							} else if it.Kind == "note" {
+								a.SelectGame(it.Code)
+							} else {
+								a.openChronicle(it.Code)
+								g := a.accountState().game(it.Code)
+								g.chronicle.tab = "event"
+								if it.Kind == "banner" {
+									g.chronicle.tab = "banner"
+								}
+							}
+						})
+					})
+				}
+				if shown == 0 && len(items) > 0 {
+					ui.Text("此分类暂无提醒").Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+				}
+			})
+			ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Gap(10), style.Radius(18), style.Background(style.Palette.Surface)).Children(func() {
+				ui.Text("更新提醒数据").Style(style.FontSize(15), style.FontWeight(style.Bold))
+				ui.Text("前瞻公告无需登录，缓存 6 小时后检查更新；账号数据不后台请求、不自动重试验证。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				featureButton("刷新前瞻公告").Disabled(a.broadcastState().busyState()).OnClick(func() {
+					a.refreshBroadcasts(broadcasts.Games, true)
+				})
+				ui.Row().Style(style.Wrap(true), style.Gap(10)).Children(func() {
 					for _, game := range account.AccountGames {
 						code := game.Code
 						if !game.Calendar {
 							if game.Notes {
-								if ui.Button(c, game.Name+"便笺 ›").Clicked() {
+								ui.Button(game.Name + "便笺 ›").OnClick(func() {
 									v.show = false
 									a.SelectGame(code)
-								}
+								})
 							}
 							continue
 						}
-						if ui.Button(c, reminderGameName(code)+"日历 ›").Clicked() {
+						ui.Button(reminderGameName(code) + "日历 ›").OnClick(func() {
 							v.show = false
-							a.SelectedCode = code
 							a.openChronicle(code)
-						}
+						})
 					}
 				})
 			})
