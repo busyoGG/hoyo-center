@@ -2,7 +2,7 @@ package desktop
 
 import (
 	"github.com/busyoGG/hoyo-center/internal/account"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +21,7 @@ func TestCalendarEndOrderAndUrgency(t *testing.T) {
 		t.Fatal("mutated snapshot")
 	}
 	for _, dark := range []bool{false, true} {
-		colors := map[ui.Color]bool{}
+		colors := map[s.Color]bool{}
 		for _, tc := range []struct {
 			item  account.CalendarItem
 			label string

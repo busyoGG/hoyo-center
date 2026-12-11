@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,15 +28,15 @@ func calendarByEnd(items []account.CalendarItem) []account.CalendarItem {
 
 type calendarTiming struct {
 	label string
-	color ui.Color
+	color s.Color
 }
 
 func calendarDeadline(item account.CalendarItem, now time.Time, dark bool) calendarTiming {
-	color := func(light, darkHex string) ui.Color {
+	color := func(light, darkHex string) s.Color {
 		if dark {
-			return ui.Hex(darkHex)
+			return s.Hex(darkHex)
 		}
-		return ui.Hex(light)
+		return s.Hex(light)
 	}
 	if item.End > 0 && now.Unix() >= item.End {
 		return calendarTiming{"已结束", color("#667085", "#96a4b8")}
@@ -65,24 +66,39 @@ func calendarRemaining(seconds int64) string {
 	return fmt.Sprintf("%d 天 %d 小时", seconds/86400, seconds%86400/3600)
 }
 
-func (a *App) calendarCard(c *ui.Context, item account.CalendarItem, now time.Time) {
+func (a *App) calendarCard(item account.CalendarItem, now time.Time) {
+	c := ui.Current()
+	if a.appearanceRevision == nil {
+		a.appearanceRevision = ui.NewSignal(0)
+	}
 	timing := calendarDeadline(item, now, c.Theme().Dark)
-	ui.Row(c).FillWidth().Gap(0).AlignItems(ui.Stretch).Radius(18).Background(c.Theme().Surface).Children(func() {
-		ui.Box(c).Width(4).Background(timing.color.Alpha(.75))
-		ui.Column(c).Grow(1).MinWidth(0).Gap(12).Padding(18, 20).Children(func() {
-			ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-				if img := a.gachaIcon(item.Artwork); img != nil {
-					ui.Image(c, img).Size(52, 52).Radius(12).Fit(ui.Cover)
-				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-					kind := map[string]string{"banner": "限定卡池", "event": "限时活动", "challenge": "周期挑战"}[item.Kind]
-					ui.Text(c, kind).FontSize(10).TextColor(c.Theme().TextMuted)
-					ui.Text(c, item.Title).FontSize(17).Bold().Wrap()
+	timingColor := func() s.Color {
+		if a.appearanceRevision != nil {
+			_ = a.appearanceRevision.Get()
+		}
+		return calendarDeadline(item, now, a.appearanceDark()).color
+	}
+	appearance := a.appearanceRevision
+	calendarSurface := func() s.Color { _ = appearance.Get(); return s.Palette.Surface }
+	ui.Row().Style(s.Width(s.Fill), s.Gap(0), s.Align(s.Stretch), s.Radius(18), s.Background(calendarSurface)).Children(func() {
+		ui.Box().Style(s.Width(4), s.Background(func() s.Color { return timingColor().Alpha(.75) }))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Padding(18, 20)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Center)).Children(func() {
+				artwork := a.artworkSignal(item.Artwork)
+				ui.DynamicOn(artwork.Get, func(img *ui.Bitmap) {
+					if img != nil {
+						ui.Image(img).Fit(ui.Cover).Style(s.Width(52), s.Height(52), s.Radius(12))
+					}
 				})
-				ui.Text(c, timing.label).FontSize(12).Bold().Padding(6, 10).Radius(10).Background(timing.color.Alpha(.12)).TextColor(timing.color)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+					kind := map[string]string{"banner": "限定卡池", "event": "限时活动", "challenge": "周期挑战"}[item.Kind]
+					ui.Text(kind).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+					ui.Text(item.Title).Style(s.FontSize(17), s.FontWeight(s.Bold))
+				})
+				ui.Text(timing.label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Padding(6, 10), s.Radius(10), s.Background(func() s.Color { return timingColor().Alpha(.12) }), s.TextColor(timingColor))
 			})
 			if item.Detail != "" {
-				ui.Text(c, strings.ReplaceAll(item.Detail, "\\n", "\n")).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+				ui.Text(strings.ReplaceAll(item.Detail, "\\n", "\n")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
 			entities := item.Entities
 			if len(entities) == 0 {
@@ -91,7 +107,7 @@ func (a *App) calendarCard(c *ui.Context, item account.CalendarItem, now time.Ti
 				}
 			}
 			if item.Kind == "event" || item.Kind == "challenge" {
-				ui.Text(c, "活动奖励").FontSize(12).Bold()
+				ui.Text("活动奖励").Style(s.FontSize(12), s.FontWeight(s.Bold))
 				hasReward := false
 				for _, entity := range entities {
 					if entity.Kind == "奖励" {
@@ -103,49 +119,64 @@ func (a *App) calendarCard(c *ui.Context, item account.CalendarItem, now time.Ti
 					if item.RewardObtained != nil {
 						label += fmt.Sprintf(" · 已获取 %d", *item.RewardObtained)
 					}
-					ui.Text(c, label).FontSize(13).Bold().TextColor(timing.color).Wrap()
+					ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(timingColor))
 				} else if !hasReward {
-					ui.Text(c, "官方日历未提供奖励清单，可查看官方详情。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+					ui.Text("官方日历未提供奖励清单，可查看官方详情。").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
 				if hasReward {
-					ui.Text(c, "以官方公布的奖励为准").FontSize(10).TextColor(c.Theme().TextMuted)
+					ui.Text("以官方公布的奖励为准").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 				}
 			}
 			if len(entities) > 0 {
-				ui.Row(c).FillWidth().Wrap().Gap(9).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(9)).Children(func() {
 					for _, entity := range entities {
-						ui.Row(c).Gap(10).Padding(10, 12).Radius(14).Background(c.Theme().Background.Alpha(.45)).Border(1, c.Theme().TextMuted.Alpha(.10)).AlignItems(ui.Center).Children(func() {
-							if img := a.gachaIcon(entity.Icon); img != nil {
-								ui.Image(c, img).Size(48, 48).Radius(10).Fit(ui.Contain)
-							} else {
-								ui.Box(c).Size(48, 48).Radius(10).Background(timing.color.Alpha(.10)).Center().Children(func() { ui.Text(c, "◇").FontSize(22).TextColor(timing.color) })
+						ui.Row().Style(s.Gap(10), s.Padding(10, 12), s.Radius(14), s.Background(func() s.Color {
+							if a.appearanceRevision != nil {
+								_ = a.appearanceRevision.Get()
 							}
-							ui.Column(c).Gap(4).MaxWidth(190).Children(func() {
-								if entity.Kind != "" && entity.Kind != "奖励" {
-									ui.Text(c, entity.Kind).FontSize(10).TextColor(c.Theme().TextMuted)
+							return s.Palette.Background.Alpha(.45)
+						}), s.BorderWidth(1), s.BorderColor(func() s.Color {
+							if a.appearanceRevision != nil {
+								_ = a.appearanceRevision.Get()
+							}
+							return s.Palette.TextMuted.Alpha(.10)
+						}), s.Align(s.Center)).Children(func() {
+							artwork := a.artworkSignal(entity.Icon)
+							ui.DynamicOn(artwork.Get, func(img *ui.Bitmap) {
+								if img != nil {
+									ui.Image(img).Fit(ui.Contain).Style(s.Width(48), s.Height(48), s.Radius(10))
+									return
 								}
-								ui.Text(c, entity.Name).FontSize(12).Bold().Wrap()
+								ui.Box().Style(s.Width(48), s.Height(48), s.Radius(10), s.Background(func() s.Color { return timingColor().Alpha(.10) }), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+									ui.Text("◇").Style(s.FontSize(22), s.TextColor(timingColor))
+								})
+							})
+							ui.Column().Style(s.Gap(4), s.MaxWidth(190)).Children(func() {
+								if entity.Kind != "" && entity.Kind != "奖励" {
+									ui.Text(entity.Kind).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+								}
+								ui.Text(entity.Name).Style(s.FontSize(12), s.FontWeight(s.Bold))
 								if entity.Kind == "奖励" && entity.Quantity != "" {
-									ui.Text(c, "× "+entity.Quantity).FontSize(12).Bold().TextColor(timing.color).Padding(3, 7).Radius(7).Background(timing.color.Alpha(.10))
+									ui.Text("× "+entity.Quantity).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(timingColor), s.Padding(3, 7), s.Radius(7), s.Background(func() s.Color { return timingColor().Alpha(.10) }))
 								}
 							})
 						})
 					}
 				})
 			}
-			ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Center)).Children(func() {
 				period := "时间待公布"
 				if item.Start > 0 && item.End > 0 {
 					period = eventDates(item)
 				} else if item.End > 0 {
 					period = "结束：" + time.Unix(item.End, 0).In(time.FixedZone("UTC+8", 8*3600)).Format("01-02 15:04")
 				}
-				ui.Text(c, period).FontSize(11).TextColor(c.Theme().TextMuted).Grow(1).Wrap()
+				ui.Text(period).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1))
 				if officialArtURL(item.URL) {
 					url := item.URL
-					if ui.Button(c, "官方详情 ↗").FontSize(11).Clicked() {
+					ui.Button("官方详情 ↗").Style(s.FontSize(11)).OnClick(func() {
 						c.OpenURL(url)
-					}
+					})
 				}
 			})
 		})

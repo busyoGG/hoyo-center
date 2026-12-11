@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/apppaths"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -71,26 +72,31 @@ func TestCalendarCardsPreview(t *testing.T) {
 		if dark {
 			a.theme.Mode = "dark"
 		}
-		view := func(c *ui.Context) {
-			a.colors(c)
+		view := func() {
+			c := ui.Current()
+			a.colors()
 			theme := *c.Theme()
-			theme.SuperellipseCorners = true
 			c.SetTheme(&theme)
-			ui.Column(c).Fill().Padding(26).Gap(14).Background(theme.Background).Children(func() {
-				ui.Text(c, "界面演示 · 图标来自官方 · 活动名称及时间为演示数据").FontSize(12).TextColor(theme.TextMuted)
-				ui.Text(c, "卡池 · 活动").FontSize(26).Bold()
-				ui.Text(c, "按结束时间从近到远排序").FontSize(12).TextColor(theme.TextMuted)
-				ui.Row(c).Wrap().Gap(10).Children(func() {
+			// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(26), style.Gap(14), style.Background(theme.Background)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("界面演示 · 图标来自官方 · 活动名称及时间为演示数据").Style(style.FontSize(12), style.TextColor(theme.TextMuted))
+				ui.Text("卡池 · 活动").Style(style.FontSize(26), style.FontWeight(style.Bold))
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("按结束时间从近到远排序").Style(style.FontSize(12), style.TextColor(theme.TextMuted))
+				ui.Row().Style(style.Wrap(true), style.Gap(10)).Children(func() {
 					for _, s := range []struct{ label, color string }{{"24小时内", "#ff9ca7"}, {"3天内", "#f2c17a"}, {"3天以上", "#79daca"}, {"即将开始", "#b4a0f5"}} {
-						color := ui.Hex(s.color)
+						color := style.Hex(s.color)
 						if !dark {
-							color = map[string]ui.Color{"24小时内": ui.Hex("#bd3548"), "3天内": ui.Hex("#a86212"), "3天以上": ui.Hex("#157a70"), "即将开始": ui.Hex("#6751c4")}[s.label]
+							color = map[string]style.Color{"24小时内": style.Hex("#bd3548"), "3天内": style.Hex("#a86212"), "3天以上": style.Hex("#157a70"), "即将开始": style.Hex("#6751c4")}[s.label]
 						}
-						ui.Text(c, s.label).FontSize(11).Padding(5, 10).Radius(9).TextColor(color).Background(color.Alpha(.1))
+						// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Background(color.Alpha(.1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(s.label).Style(style.FontSize(11), style.Padding(5, 10), style.Radius(9), style.TextColor(color), style.Background(color.Alpha(.1)))
 					}
 				})
 				for _, item := range calendarByEnd(items) {
-					a.calendarCard(c, item, now)
+					a.calendarCard(item, now)
 				}
 			})
 		}
