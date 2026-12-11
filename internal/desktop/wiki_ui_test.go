@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/busyoGG/hoyo-center/internal/wiki"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -21,7 +22,7 @@ func TestWikiNavigationAndRetainedContent(t *testing.T) {
 	v.category = "25"
 	v.listing = wiki.Listing{Entries: []wiki.Entry{{ID: "5", Name: "测试角色"}}}
 	v.attempted["category/25"] = true
-	tt := ui.NewTester(func(c *ui.Context) { a.renderWiki(c, "hk4e") }, 840, 900)
+	tt := ui.NewTester(func() { a.renderWiki("hk4e") }, 840, 900)
 	if !tt.HasText("角色") || !tt.HasText("测试角色") {
 		t.Fatal(tt.Texts())
 	}
@@ -102,13 +103,13 @@ func TestWikiPublicPreview(t *testing.T) {
 					v.entry = doc.ID
 					v.expanded = map[int]bool{0: true, 1: true}
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.colors(c)
-					ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-						ui.Text(c, "界面预览 · 公开 Wiki 响应 · 非账号数据").FontSize(11).Padding(8, 24)
-						a.renderWiki(c, "hk4e")
+				tt := ui.NewTester(func() {
+					a.colors()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+						ui.Text("界面预览 · 公开 Wiki 响应 · 非账号数据").Style(s.FontSize(11), s.Padding(8, 24))
+						a.renderWiki("hk4e")
 					})
-				}, width, 1150)
+				}, float32(width), 1150)
 				tt.Frame()
 				tt.Frame()
 				f, e := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%s-%d.png", mode, page, width)))

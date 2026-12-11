@@ -49,13 +49,13 @@ func TestScreenshotViewerGestures(t *testing.T) {
 		t.Fatal(v.box)
 	}
 	x, y := v.box.X+v.box.W/2, v.box.Y+v.box.H/2
-	tt.Scroll(x, y, 0, -240)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, -240)
 	if v.zoom <= 1 {
 		t.Fatal("wheel did not zoom")
 	}
-	tt.Press(x, y)
-	tt.Move(x+75, y+40)
-	tt.Release(x+75, y+40)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 75, Y: y + 40})
+	tt.Release(ui.Point{X: x + 75, Y: y + 40})
 	if math.Abs(float64(v.panX-75)) > 1 || math.Abs(float64(v.panY-40)) > 1 || v.dragging {
 		t.Fatal(v.panX, v.panY, v.dragging)
 	}
@@ -95,12 +95,14 @@ func TestScreenshotPageNavigationAndStates(t *testing.T) {
 		t.Fatal("missing empty state")
 	}
 	s.err = "无法读取截图目录：permission denied"
+	s.revision.Set(s.revision.Peek() + 1)
 	tt.Frame()
 	if !tt.HasText("permission denied") {
 		t.Fatal("missing error state")
 	}
 	s.err = ""
 	s.busy = true
+	s.revision.Set(s.revision.Peek() + 1)
 	tt.Frame()
 	if !tt.HasText("正在读取截图") {
 		t.Fatal("missing loading state")

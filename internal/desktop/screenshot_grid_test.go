@@ -22,7 +22,7 @@ func TestScreenshotResponsiveInlinePreview(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1200, 4200)
 	for _, width := range []int{1200, 800, 620, 1480} {
-		tt.SetSize(width, 4200)
+		tt.Resize(float32(width), 4200)
 		tt.Frame()
 		first, ok := tt.Find("预览 演示-00.png")
 		if !ok {
@@ -38,14 +38,14 @@ func TestScreenshotResponsiveInlinePreview(t *testing.T) {
 		for i := 1; i < 13; i++ {
 			card, _ := tt.Find(fmt.Sprintf("预览 演示-%02d.png", i))
 			if card.X < first.X-1 || card.X+card.W > float32(width)-10 {
-				t.Fatal("overflow", width, card)
+				t.Fatal("overflow", float32(width), card)
 			}
 			if math.Abs(float64(card.W-first.W)) > 1 {
-				t.Fatal("unequal widths", width, first, card)
+				t.Fatal("unequal widths", float32(width), first, card)
 			}
 		}
 	}
-	tt.SetSize(1200, 900)
+	tt.Resize(1200, 900)
 	tt.Frame()
 	if err := tt.Click("预览 演示-00.png"); err != nil {
 		t.Fatal(err)
@@ -55,6 +55,7 @@ func TestScreenshotResponsiveInlinePreview(t *testing.T) {
 	}
 	s.viewer.bitmap = v.bitmap
 	s.viewer.status = ""
+	s.viewer.invalidate()
 	tt.Frame()
 	if !tt.HasText("‹ 返回截图") || !tt.HasText("复制图片") {
 		t.Fatal("inline controls missing")

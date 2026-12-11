@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -90,13 +91,13 @@ func TestCultivationLayoutPreview(t *testing.T) {
 			v.target = cloneCultivationTarget(p.Target)
 			v.result = p
 			v.book.Plans = []account.CultivationPlan{*p}
-			tester := ui.NewTester(func(c *ui.Context) {
-				a.colors(c)
-				ui.Column(c).Fill().Padding(24).Gap(14).Background(c.Theme().Background).Children(func() {
-					ui.Text(c, "演示数据 · 非真实账号养成目标").FontSize(12)
-					a.renderCultivation(c, "hkrpg")
+			tester := ui.NewTester(func() {
+				a.colors()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(14), style.Background(style.Palette.Background)).Children(func() {
+					ui.Text("演示数据 · 非真实账号养成目标").Style(style.FontSize(12))
+					a.renderCultivation("hkrpg")
 				})
-			}, width, 1450)
+			}, float32(width), 1450)
 			if !tester.HasText("角色养成计划") || !tester.HasText("全部计划 · 材料需求汇总") {
 				t.Fatal("page missing")
 			}
