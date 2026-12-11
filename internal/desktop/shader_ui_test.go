@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/busyoGG/hoyo-center/internal/shader"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,9 +21,9 @@ func TestShaderPageCatalogueAndReturn(t *testing.T) {
 	key := shader.Key(id)
 	label := "4.7 · 12-04 12:00 · " + key[:12]
 	p.published = []shader.Result{{State: "ready", Key: key, Identity: id, Directory: "/fixture-only/library", Finished: time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { a.renderShader(c, "hkrpg") })
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() { a.renderShader("hkrpg") })
 	}, 1100, 1000)
 	for _, s := range []string{"着色器预热", "刷新已发布任务", "构建并验证", label} {
 		if !tt.HasText(s) {
@@ -45,10 +46,10 @@ func TestShaderPageCatalogueAndReturn(t *testing.T) {
 		for _, mode := range []string{"light", "dark"} {
 			a.theme.Mode = mode
 			for _, width := range []int{1100, 620} {
-				preview := ui.NewTester(func(c *ui.Context) {
-					a.colors(c)
-					ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { a.renderShader(c, "hkrpg") })
-				}, width, 1000)
+				preview := ui.NewTester(func() {
+					a.colors()
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() { a.renderShader("hkrpg") })
+				}, float32(width), 1000)
 				suffix := ""
 				if width == 620 {
 					suffix = "-narrow"
@@ -88,7 +89,7 @@ func TestShaderPageD3D12ComputeScope(t *testing.T) {
 	a := fixtureApp(t)
 	a.shaderGame = "nap"
 	a.shaderState("nap").advanced = true
-	tt := ui.NewTester(func(c *ui.Context) { a.renderShader(c, "nap") }, 1100, 1000)
+	tt := ui.NewTester(func() { a.renderShader("nap") }, 1100, 1000)
 	if !tt.HasText("含 roots.json 的归档走计算 PSO") {
 		t.Fatal("missing D3D12 state")
 	}

@@ -32,7 +32,7 @@ func TestShaderEnableConfirmationDoesNotInstall(t *testing.T) {
 	p.archive = "/not-read"
 	p.probe = "/not-run"
 	a.shaderGame = "hk4e"
-	tt := ui.NewTester(func(c *ui.Context) { a.renderShader(c, "hk4e") }, 1400, 1100)
+	tt := ui.NewTester(func() { a.renderShader("hk4e") }, 1400, 1100)
 	if err = tt.Click("启用到当前方案…"); err != nil {
 		t.Fatal(err)
 	}

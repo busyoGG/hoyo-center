@@ -21,7 +21,7 @@ func TestShaderPageProgressCancellationScope(t *testing.T) {
 	p.busy = true
 	p.cancel = func() { calls++; cancel() }
 	p.progress = shader.Progress{Phase: "验证缓存命中（第1轮 · 269批需补编译）", Done: 8896, Total: 13468}
-	tt := ui.NewTester(func(c *ui.Context) { a.renderShader(c, "bh3") }, 1100, 1000)
+	tt := ui.NewTester(func() { a.renderShader("bh3") }, 1100, 1000)
 	if !tt.HasText("验证缓存命中（第1轮 · 269批需补编译） · 8896 / 13468") {
 		t.Fatal("progress must preserve misses rather than imply success")
 	}
@@ -47,6 +47,7 @@ func TestShaderPageProgressCancellationScope(t *testing.T) {
 	p.busy = false
 	p.cancel = nil
 	p.message = "任务已取消 · 未发布可用缓存"
+	p.changed()
 	tt.Frame()
 	if tt.HasText("取消任务") || !tt.HasText(p.message) || tt.HasText("启用到当前方案…") {
 		t.Fatal("canceled result must not remain running or activatable")

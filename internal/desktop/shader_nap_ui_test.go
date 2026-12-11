@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/shader"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,9 +18,9 @@ func TestShaderPageNapComputeRouteReadyWithoutEnable(t *testing.T) {
 	p.archive = "/fixture/roots"
 	p.probe = "/fixture/compile_compute.exe"
 	p.result = shader.Result{State: "ready", Key: "compute-key", Directory: "/fixture/compute-library", Identity: shader.Identity{Game: "nap", GameVersion: "3.4.0"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { a.renderShader(c, "nap") })
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() { a.renderShader("nap") })
 	}, 1100, 1000)
 	for _, want := range []string{"含 roots.json 的归档走计算 PSO", "构建并验证", "检查缓存状态"} {
 		if !tt.HasText(want) {
@@ -59,9 +60,9 @@ func TestShaderPageNapGraphicsRouteOffersActivationWithCoverageNote(t *testing.T
 	p.result = shader.Result{State: "ready", Key: "graphics-key", Directory: "/fixture/graphics-library",
 		Identity: shader.Identity{Game: "nap", GameVersion: "3.0.0", Backend: "d3d12-graphics-v1"},
 		Coverage: "graphics PSO from a read-only runtime capture; pipelines absent from the capture stay uncovered"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { a.renderShader(c, "nap") })
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() { a.renderShader("nap") })
 	}, 1100, 1400)
 	for _, want := range []string{"含 graphics.json 的归档走图形 PSO", "未抓取的管线保持未覆盖", "启用到当前方案…"} {
 		if !tt.HasText(want) {
@@ -87,7 +88,10 @@ func TestShaderPageNapDX11Route(t *testing.T) {
 	p.archive = "/fixture/dx11"
 	p.probe = "/fixture/compile_pairs.exe"
 	p.result = shader.Result{State: "ready", Directory: "/fixture/library", Identity: shader.Identity{Game: "nap", Backend: shader.D3D11Backend, GameVersion: "3.4.0"}}
-	tt := ui.NewTester(func(c *ui.Context) { a.colors(c); ui.Column(c).Fill().Children(func() { a.renderShader(c, "nap") }) }, 1100, 1400)
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.renderShader("nap") })
+	}, 1100, 1400)
 	for _, want := range []string{"不依赖游玩录制", "启用到当前方案…", "检查缓存状态"} {
 		if !tt.HasText(want) {
 			t.Fatal("missing", want)

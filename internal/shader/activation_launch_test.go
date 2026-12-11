@@ -75,6 +75,40 @@ func TestActivatedLaunchRecomputesIdentity(t *testing.T) {
 	if err != nil || got.Command.Environment["MESA_SHADER_CACHE_DIR"] != cacheRoot {
 		t.Fatal(got, err)
 	}
+	// Restore missing copies without replacing copies that survived.
+	if err = os.Remove(installed.Created[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(installed.Created[1].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = run()
+	if err != nil || got.Command.Environment["MESA_DISK_CACHE_READ_ONLY_FOZ_DBS"] != installed.Plan.Name {
+		t.Fatal("failed to restore the prewarm cache", got, err)
+	}
+	for _, file := range installed.Created {
+		if hash, err := digest(file.Path); err != nil || hash != file.SHA256 {
+			t.Fatal("restored cache does not match the enabled library", file.Path, err)
+		}
+	}
+	after, err := os.Stat(installed.Created[1].Path)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("replaced a cache file that was already present", err)
+	}
+	// Restore the whole cache after its directory has been deleted.
+	if err = os.RemoveAll(cacheRoot); err != nil {
+		t.Fatal(err)
+	}
+	got, err = run()
+	if err != nil || got.Command.Environment["MESA_SHADER_CACHE_DIR"] != cacheRoot {
+		t.Fatal("failed to restore the cleared cache", got, err)
+	}
+	for _, file := range installed.Created {
+		if hash, err := digest(file.Path); err != nil || hash != file.SHA256 {
+			t.Fatal("missing restored cache", file.Path, err)
+		}
+	}
 	version = "8.1.0"
 	if _, err = run(); err == nil {
 		t.Fatal("trusted saved game version")
@@ -88,6 +122,34 @@ func TestActivatedLaunchRecomputesIdentity(t *testing.T) {
 	write(filepath.Join(tool, "files/bin/wine"), []byte("updated"))
 	if _, err = run(); err == nil {
 		t.Fatal("trusted saved tool hash")
+	}
+}
+
+func TestRestoreMountKeepsConflictingFiles(t *testing.T) {
+	dir, id := mountFixture(t)
+	root := filepath.Join(t.TempDir(), "cache")
+	installed, err := InstallMount(context.Background(), dir, root, id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(installed.Created[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	conflict := installed.Created[1].Path
+	if err = os.Chmod(conflict, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(conflict, []byte("modified"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = restoreMount(context.Background(), dir, root, id, nil, installed); err == nil {
+		t.Fatal("accepted a modified cache file")
+	}
+	if _, err = os.Stat(installed.Created[0].Path); !os.IsNotExist(err) {
+		t.Fatal("left a partial restoration behind", err)
+	}
+	if data, err := os.ReadFile(conflict); err != nil || string(data) != "modified" {
+		t.Fatal("overwrote the existing file", err)
 	}
 }
 

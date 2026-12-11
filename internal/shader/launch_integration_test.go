@@ -35,7 +35,7 @@ func TestConfiguredManagerUnactivatedAndCorruptReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = m.PrepareSnapshot(snap)
-	if err == nil || len(got.Command.Argv) != 0 {
-		t.Fatal("ignored malformed activation")
+	if err != nil || !reflect.DeepEqual(got.Command, snap.Command) || len(got.Warnings) != 1 {
+		t.Fatal("did not fall back to a normal launch with a warning", got, err)
 	}
 }

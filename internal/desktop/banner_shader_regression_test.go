@@ -77,7 +77,7 @@ func TestShaderSelectionRestoresInputs(t *testing.T) {
 	p.published = []shader.Result{row}
 	p.archive = "/previous-library"
 	p.probe = "/previous-probe"
-	tt := ui.NewTester(func(c *ui.Context) { a.colors(c); a.renderShader(c, "hkrpg") }, 1100, 1000)
+	tt := ui.NewTester(func() { a.colors(); a.renderShader("hkrpg") }, 1100, 1000)
 	if err := tt.Click("4.7 · 12-04 12:00 · " + row.Key[:12]); err != nil {
 		t.Fatal(err)
 	}

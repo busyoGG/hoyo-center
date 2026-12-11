@@ -19,6 +19,28 @@ func shaderBackendActivatable(code, backend string) bool {
 	return code != "nap" || backend == napGraphicsBackend || backend == shader.D3D11Backend
 }
 
+func (a *App) shaderActivationStatus(code string) string {
+	state := launchUIs[a]
+	if state == nil || state.manager == nil {
+		return "启动方案尚未就绪"
+	}
+	profile, err := state.manager.DefaultProfile(code)
+	if err != nil {
+		return "无法读取当前默认启动方案：" + err.Error()
+	}
+	if profile == nil {
+		return "当前没有默认启动方案"
+	}
+	_, err = shader.LoadActivation(shader.ActivationRoot(), profile.ID)
+	if os.IsNotExist(err) {
+		return "当前默认启动方案未启用预编译库"
+	}
+	if err != nil {
+		return "无法读取当前方案的预编译库状态：" + err.Error()
+	}
+	return "当前默认启动方案已启用预编译库：" + profile.Name
+}
+
 func (a *App) shaderProfile(code string) (*launch.Profile, error) {
 	state := launchUIs[a]
 	if state == nil || state.manager == nil {
@@ -59,10 +81,13 @@ func shaderWritableRoot(env map[string]string) (string, error) {
 func (a *App) enableShader(code string) {
 	if a.shaderPrecompileBlocked(code) {
 		a.shaderState(code).confirmEnable = false
-		a.shaderState(code).message = napDX12PrecompileDisabled
+		p := a.shaderState(code)
+		p.message = napDX12PrecompileDisabled
+		p.changed()
 		return
 	}
 	p := a.shaderState(code)
+	defer p.changed()
 	if p.busy || p.picking || p.result.State != "ready" || !shaderBackendActivatable(code, p.result.Identity.Backend) {
 		return
 	}
@@ -160,6 +185,7 @@ func (a *App) enableShader(code string) {
 			}
 		}
 		a.Update(func() {
+			defer p.changed()
 			p.busy = false
 			p.cancel = nil
 			if e != nil {
@@ -189,6 +215,7 @@ func launchUIsProfile(profile *launch.Profile, root string) (*launch.Profile, er
 
 func (a *App) disableShader(code string) {
 	p := a.shaderState(code)
+	defer p.changed()
 	if p.busy || p.picking {
 		return
 	}
@@ -204,6 +231,7 @@ func (a *App) disableShader(code string) {
 		defer a.tasks.Done()
 		e := shader.RevokeActivation(shader.ActivationRoot(), profile.ID)
 		a.Update(func() {
+			defer p.changed()
 			p.busy = false
 			if os.IsNotExist(e) {
 				p.message = "此方案未启用预热库"

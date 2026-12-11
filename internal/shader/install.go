@@ -48,6 +48,15 @@ func directoryWithoutLinks(path string) error {
 // InstallMount must only be called after explicit enable consent. It never replaces files.
 // Rollback removes only byte-identical copies created by this call; it never deletes parents.
 func InstallMount(ctx context.Context, dir, root string, current Identity, env map[string]string) (installed Installation, err error) {
+	return installMount(ctx, dir, root, current, env, nil)
+}
+
+// restoreMount restores missing files for an already enabled installation.
+func restoreMount(ctx context.Context, dir, root string, current Identity, env map[string]string, receipt Installation) (Installation, error) {
+	return installMount(ctx, dir, root, current, env, &receipt)
+}
+
+func installMount(ctx context.Context, dir, root string, current Identity, env map[string]string, receipt *Installation) (installed Installation, err error) {
 	if err = ctx.Err(); err != nil {
 		return installed, err
 	}
@@ -55,9 +64,22 @@ func InstallMount(ctx context.Context, dir, root string, current Identity, env m
 	if err != nil {
 		return installed, err
 	}
+	expected := make(map[string]string)
+	if receipt != nil {
+		if receipt.Plan.Name != installed.Plan.Name || len(receipt.Created) != len(installed.Plan.Files) {
+			return installed, fmt.Errorf("预热映射清单不一致，请重新启用")
+		}
+		for _, file := range receipt.Created {
+			if _, exists := expected[file.Path]; exists {
+				return installed, fmt.Errorf("预热映射记录重复")
+			}
+			expected[file.Path] = file.SHA256
+		}
+	}
+	created := Installation{Plan: installed.Plan}
 	defer func() {
 		if err != nil {
-			if rollback := UninstallMount(installed); rollback != nil {
+			if rollback := UninstallMount(created); rollback != nil {
 				err = fmt.Errorf("%w；回退未完成：%v", err, rollback)
 			}
 		}
@@ -71,12 +93,25 @@ func InstallMount(ctx context.Context, dir, root string, current Identity, env m
 		if err != nil {
 			return installed, err
 		}
+		if receipt != nil && (expected[file.Destination] == "" || expected[file.Destination] != hash) {
+			return installed, fmt.Errorf("预热映射与启用记录不匹配")
+		}
 		if err = directoryWithoutLinks(filepath.Dir(file.Destination)); err != nil {
 			return installed, err
 		}
-		// The destination must not exist, even if its contents happen to match.
-		if _, e := os.Lstat(file.Destination); e == nil {
-			return installed, fmt.Errorf("预热目标已存在，未覆盖：%s", file.Destination)
+		if st, e := os.Lstat(file.Destination); e == nil {
+			if receipt == nil || !st.Mode().IsRegular() {
+				return installed, fmt.Errorf("预热目标已存在，未覆盖：%s", file.Destination)
+			}
+			got, e := digest(file.Destination)
+			if e != nil {
+				return installed, e
+			}
+			if got != hash {
+				return installed, fmt.Errorf("预热映射副本已变化，未覆盖：%s", file.Destination)
+			}
+			installed.Created = append(installed.Created, InstalledFile{file.Destination, hash})
+			continue
 		} else if !os.IsNotExist(e) {
 			return installed, e
 		}
@@ -121,6 +156,7 @@ func InstallMount(ctx context.Context, dir, root string, current Identity, env m
 			return installed, e
 		}
 		installed.Created = append(installed.Created, InstalledFile{file.Destination, hash})
+		created.Created = append(created.Created, InstalledFile{file.Destination, hash})
 	}
 	if _, err = CheckPublished(dir, current); err != nil {
 		return installed, err
