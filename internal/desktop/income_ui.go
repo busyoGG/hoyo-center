@@ -3,20 +3,30 @@ package desktop
 import (
 	"context"
 	"errors"
-	"fmt"
+
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"sort"
+	"strings"
 	"time"
 )
 
 type incomeUI struct {
 	action                   accountAction
+	revision                 *ui.Signal[int]
 	identity, month, message string
 	cache                    map[string]*account.IncomeSnapshot
 	verification             *account.VerificationRequired
 	verificationBusy         bool
 }
+
+func (v *incomeUI) changed() {
+	if v.revision != nil {
+		v.revision.Set(v.revision.Peek() + 1)
+	}
+}
+
 type incomeClient interface {
 	FetchIncome(context.Context, *account.Credential, *account.Session, account.Role, string) (*account.IncomeSnapshot, error)
 }
@@ -31,7 +41,7 @@ func (a *App) incomeStore() account.IncomeStore {
 func (a *App) resetIncome(code string) {
 	v := &a.accountState().game(code).income
 	v.action.stop()
-	*v = incomeUI{action: v.action}
+	*v = incomeUI{action: v.action, revision: v.revision}
 }
 func (a *App) selectIncomeRole(code string) {
 	s := a.accountState()
@@ -49,6 +59,7 @@ func (a *App) selectIncomeRole(code string) {
 	g.income.identity = identity
 	g.income.month = time.Now().In(time.FixedZone("CN", 8*3600)).Format("2006-01")
 	g.income.cache = map[string]*account.IncomeSnapshot{}
+	g.income.changed()
 }
 func (a *App) loadIncome(code string) {
 	a.selectIncomeRole(code)
@@ -69,6 +80,7 @@ func (a *App) loadIncome(code string) {
 	} else if !errors.Is(e, account.ErrNotFound) {
 		v.message = "本机缓存无法读取，请手动刷新。"
 	}
+	v.changed()
 }
 func (a *App) openIncome(code string) {
 	if !incomeSupported(code) {
@@ -97,6 +109,7 @@ func (a *App) refreshIncome(code string, parent context.Context) {
 	web, session := s.web, s.session
 	ctx, gen := v.action.begin(parent)
 	v.message = "正在读取官方收入统计…"
+	v.changed()
 	go func() {
 		snap, err := client.FetchIncome(ctx, web, session, r, month)
 		a.Update(func() { a.acceptIncome(code, identity, month, aid, r, gen, snap, err) })
@@ -109,6 +122,7 @@ func (a *App) acceptIncome(code, identity, month, aid string, r account.Role, ge
 	if !v.action.accepts(gen) {
 		return
 	}
+	defer v.changed()
 	v.action.stop()
 	current, ok := g.role()
 	if !ok || v.identity != identity || v.month != month || chronicleAccountID(s, code) != aid || current.GameBiz != r.GameBiz || current.GameUID != r.GameUID || current.Region != r.Region {
@@ -144,122 +158,163 @@ func (a *App) startIncomeVerification(code string) {
 		r, ok := g.role()
 		return ok && a.accountState() == s && !s.authBlocked() && chronicleAccountID(s, code) == aid && v.identity == identity && v.month == month && identity == aid+"/"+r.GameBiz+"/"+r.Region+"/"+r.GameUID && v.verification == request
 	}
-	a.runOfficialVerification(ctx, cancel, client, request, current, func(b bool) { v.verificationBusy = b }, func(m string) { v.message = m }, func(verified context.Context) {
+	a.runOfficialVerification(ctx, cancel, client, request, current, func(b bool) { v.verificationBusy = b; v.changed() }, func(m string) { v.message = m; v.changed() }, func(verified context.Context) {
 		a.refreshIncome(code, account.WithVerifiedRecordContext(verified, verified))
 	}, func(bool) {})
 }
-func (a *App) renderIncome(c *ui.Context, code string) {
+func (a *App) renderIncome(code string) {
 	a.loadIncome(code)
 	s := a.accountState()
 	g := s.game(code)
 	v := &g.income
-	featureHeading(c, account.IncomeTitle(code), "历史获取量 · 不是当前持有余额 · 不换算抽数")
-	if s.session == nil {
-		ui.Text(c, "请先登录米游社 App 授权。").Wrap()
-		return
+	if v.revision == nil {
+		v.revision = ui.NewSignal(0)
 	}
-	labels := []string{}
-	for _, r := range g.roles {
-		labels = append(labels, accountRoleLabel(r))
-	}
-	if len(labels) == 0 {
-		ui.Text(c, "尚未加载该游戏角色。")
-		if featureButton(c, "加载账号角色").Disabled(g.action.busy || s.authBlocked()).Clicked() {
-			a.loadAccountRoles(code)
-		}
-		return
-	}
-	busy := v.action.busy || v.verificationBusy
-	ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-		if ui.Select(c.Key("income-role/"+code), &g.selected, labels).Disabled(busy).Changed() {
-			a.loadIncome(code)
-		}
-		ui.Spacer(c)
-		if featureButton(c, "刷新收入").Disabled(busy || s.authBlocked()).Clicked() {
-			a.refreshIncome(code, a.accountContext())
-		}
+	accountRevision := s.revisionSignal()
+	rolesAvailable := g.rolesAvailable()
+	featureHeading(account.IncomeTitle(code), "历史获取量 · 不是当前持有余额 · 不换算抽数")
+	ui.Show(func() bool {
+		_ = accountRevision.Get()
+		return s.session == nil
+	}, func() { ui.Text("请先登录米游社 App 授权。") })
+	ui.Show(func() bool {
+		_ = accountRevision.Get()
+		return s.session != nil && !rolesAvailable.Get()
+	}, func() {
+		ui.Text("尚未加载该游戏角色。")
+		featureButton("加载账号角色").Disabled(func() bool {
+			_ = accountRevision.Get()
+			_ = g.revisionSignal().Get()
+			return g.action.busy || s.authBlocked()
+		}).OnClick(func() { a.loadAccountRoles(code) })
 	})
-	months := []string{v.month}
-	for _, snap := range v.cache {
-		if snap != nil {
-			months = append(months, snap.Available...)
-		}
-	}
-	sort.Sort(sort.Reverse(sort.StringSlice(months)))
-	unique := []string{}
-	for _, m := range months {
-		if len(unique) == 0 || m != unique[len(unique)-1] {
-			unique = append(unique, m)
-		}
-	}
-	ui.Row(c).Wrap().Gap(7).Children(func() {
-		for _, m := range unique {
-			if featureButton(c, m).Disabled(busy).Clicked() {
-				v.month = m
-				v.message = ""
-				v.verification = nil
-				a.loadIncome(code)
+	ui.Show(func() bool {
+		_ = accountRevision.Get()
+		return s.session != nil && rolesAvailable.Get()
+	}, func() { a.renderIncomeReady(code, s, g) })
+}
+
+func (a *App) renderIncomeReady(code string, s *accountUIState, g *accountGameUI) {
+	a.loadIncome(code)
+	v := &g.income
+	accountRevision := s.revisionSignal()
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Select(g.roleSelection(), func() []string {
+			labels := make([]string, 0, len(g.roles))
+			for _, role := range g.roles {
+				labels = append(labels, accountRoleLabel(role))
+			}
+			return labels
+		}).Key("income-role/" + code).Disabled(func() bool { _ = v.revision.Get(); return v.action.busy || v.verificationBusy }).OnChange(func() {
+			g.acceptRoleSelection()
+			a.loadIncome(code)
+		})
+		ui.Spacer()
+		featureButton("刷新收入").Disabled(func() bool {
+			_ = v.revision.Get()
+			_ = accountRevision.Get()
+			return v.action.busy || v.verificationBusy || s.authBlocked()
+		}).OnClick(func() {
+			a.refreshIncome(code, a.accountContext())
+		})
+	})
+	monthList := func() []string {
+		months := []string{v.month}
+		for _, snap := range v.cache {
+			if snap != nil {
+				months = append(months, snap.Available...)
 			}
 		}
-	})
-	snap := v.cache[v.month]
-	if snap == nil {
-		ui.Text(c, "该月尚无本机收入快照，点击「刷新收入」读取。").TextColor(c.Theme().TextMuted).Wrap()
-	} else {
-		ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
-			for _, amount := range snap.Amounts {
-				ui.Column(c).Grow(1).MinWidth(200).Padding(20).Gap(8).Radius(21).Background(c.Theme().Surface).Children(func() {
-					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-						a.profileArtwork(c, gameArtworkURL(code, amount.Name), amount.Name, 38)
-						ui.Text(c, amount.Name+" · 本月获取").FontSize(13).TextColor(c.Theme().TextMuted)
-					})
-					ui.Text(c, fmt.Sprintf("%d", amount.Amount)).FontSize(34).Bold().TextColor(c.Theme().Accent)
+		sort.Sort(sort.Reverse(sort.StringSlice(months)))
+		unique := months[:0]
+		for _, m := range months {
+			if len(unique) == 0 || m != unique[len(unique)-1] {
+				unique = append(unique, m)
+			}
+		}
+		return unique
+	}
+	ui.DynamicOn(func() string {
+		_ = v.revision.Get()
+		return strings.Join(monthList(), "\x00")
+	}, func(_ string) {
+		ui.Row().Style(style.Wrap(true), style.Gap(7)).Children(func() {
+			for _, m := range monthList() {
+				featureButton(m).Disabled(func() bool { _ = v.revision.Get(); return v.action.busy || v.verificationBusy }).OnClick(func() {
+					v.month = m
+					v.message = ""
+					v.verification = nil
+					a.loadIncome(code)
+					v.changed()
 				})
 			}
 		})
-		for _, amount := range snap.Amounts {
-			if len(amount.Categories) == 0 {
-				continue
-			}
-			ui.Column(c).FillWidth().Padding(18).Gap(12).Radius(21).Background(c.Theme().Surface).Children(func() {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					featureIcon(c, "income", 20, c.Theme().Accent)
-					ui.Text(c, amount.Name+"收入来源").FontSize(17).Bold()
-				})
-				for _, category := range amount.Categories {
-					ui.Row(c).FillWidth().Gap(12).Children(func() {
-						featureIcon(c, featureKind(category.Name), 18, c.Theme().Accent)
-						ui.Text(c, category.Name).FontSize(13).Wrap()
-						ui.Spacer(c)
-						ui.Text(c, fmt.Sprintf("%d", category.Amount)).FontSize(14).Bold()
-					})
-					if amount.Amount > 0 {
-						share := float32(category.Amount) / float32(amount.Amount)
-						if share < 0 {
-							share = 0
-						}
-						if share > 1 {
-							share = 1
-						}
-						ui.Box(c).FillWidth().Height(4).Draw(func(p *ui.Painter, r ui.Rect) {
-							p.FillPath(SuperellipsePath(r, 2), c.Theme().Accent.Alpha(.08))
-							r.W *= share
-							if r.W > 0 {
-								p.FillPath(SuperellipsePath(r, 2), c.Theme().Accent.Alpha(.55))
-							}
+	})
+	ui.Dynamic(func() {
+		_ = v.revision.Get()
+		snap := v.cache[v.month]
+		if snap == nil {
+			ui.Text("该月尚无本机收入快照，点击「刷新收入」读取。").Style(style.TextColor(style.Palette.TextMuted))
+		} else {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
+				for _, amount := range snap.Amounts {
+					ui.Column().Style(style.Grow(1), style.MinWidth(200), style.Padding(20), style.Gap(8), style.Radius(21), style.Background(style.Palette.Surface)).Children(func() {
+						ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+							a.profileArtwork(gameArtworkURL(code, amount.Name), amount.Name, 38)
+							ui.Text(amount.Name+" · 本月获取").Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 						})
-					}
+						ui.Textf("%d", amount.Amount).Style(style.FontSize(34), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent))
+					})
 				}
 			})
+			for _, amount := range snap.Amounts {
+				if len(amount.Categories) == 0 {
+					continue
+				}
+				ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Gap(12), style.Radius(21), style.Background(style.Palette.Surface)).Children(func() {
+					ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+						featureIcon("income", 20, style.Palette.Accent)
+						ui.Text(amount.Name+"收入来源").Style(style.FontSize(17), style.FontWeight(style.Bold))
+					})
+					for _, category := range amount.Categories {
+						ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+							featureIcon(featureKind(category.Name), 18, style.Palette.Accent)
+							ui.Text(category.Name).Style(style.FontSize(13))
+							ui.Spacer()
+							ui.Textf("%d", category.Amount).Style(style.FontSize(14), style.FontWeight(style.Bold))
+						})
+						if amount.Amount > 0 {
+							share := float32(category.Amount) / float32(amount.Amount)
+							if share < 0 {
+								share = 0
+							}
+							if share > 1 {
+								share = 1
+							}
+							ui.Box().Style(style.Width(style.Fill), style.Height(4)).Draw(func(p *ui.Painter, r ui.Rect) {
+								p.FillPath(SuperellipsePath(r, 2), style.Palette.Accent.Alpha(.08))
+								r.W *= share
+								if r.W > 0 {
+									p.FillPath(SuperellipsePath(r, 2), style.Palette.Accent.Alpha(.55))
+								}
+							})
+						}
+					}
+				})
+			}
+			ui.Text("查询于 "+time.Unix(snap.Queried, 0).Local().Format("01-02 15:04")+" · 官方月度统计，更新可能延迟").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		}
-		ui.Text(c, "查询于 "+time.Unix(snap.Queried, 0).Local().Format("01-02 15:04")+" · 官方月度统计，更新可能延迟").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-	}
-	if v.message != "" {
-		ui.Text(c, v.message).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-	}
-	if v.verification != nil {
-		if featureButton(c, "完成官方验证").Disabled(busy || s.authBlocked()).Clicked() {
-			a.startIncomeVerification(code)
+		if v.message != "" {
+			ui.Text(v.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
-	}
+		if v.verification != nil {
+			featureButton("完成官方验证").Disabled(func() bool {
+				_ = v.revision.Get()
+				_ = s.revisionSignal().Get()
+				return v.action.busy || v.verificationBusy || s.authBlocked()
+			}).OnClick(func() {
+				a.startIncomeVerification(code)
+			})
+		}
+	})
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -54,13 +55,13 @@ func (f *chronicleFake) FetchChronicle(ctx context.Context, w *account.Credentia
 }
 func TestChronicleUIAndIsolation(t *testing.T) {
 	a, g := chronicleFixture(t)
-	view := func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
+	view := func() {
+		a.colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12)).Children(func() {
 			if os.Getenv("HOYO_OPEN_BANNER_PREVIEW") != "" {
-				ui.Text(c, "演示数据 · 仅展示已开启卡池，非真实日历").FontSize(12)
+				ui.Text("演示数据 · 仅展示已开启卡池，非真实日历").Style(style.FontSize(12))
 			}
-			a.renderChronicle(c, "nap")
+			a.renderChronicle("nap")
 		})
 	}
 	tt := ui.NewTester(view, 1000, 1050)
@@ -180,11 +181,11 @@ func TestChroniclePreview(t *testing.T) {
 		a, g := chronicleFixture(t)
 		g.chronicle.tab = tab
 		a.selectChronicleRole("nap")
-		view := func(c *ui.Context) {
-			a.colors(c)
-			ui.Column(c).Fill().Padding(26).Gap(14).Children(func() {
-				ui.Text(c, "界面演示 · 非真实账号、卡池及战绩").FontSize(12).TextColor(c.Theme().TextMuted)
-				a.renderChronicle(c, "nap")
+		view := func() {
+			a.colors()
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(26), style.Gap(14)).Children(func() {
+				ui.Text("界面演示 · 非真实账号、卡池及战绩").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				a.renderChronicle("nap")
 			})
 		}
 		tt := ui.NewTester(view, 1100, 920)

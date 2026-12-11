@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"sync"
 	"time"
@@ -19,14 +20,43 @@ func noteArtworkURL(label string) string {
 	return noteURLs()[name]
 }
 
-func (a *App) renderNoteIcon(c *ui.Context, label string) {
-	url := noteArtworkURL(label)
-	if img := a.gachaIcon(url); img != nil {
-		ui.Image(c, img).Size(38, 38).Fit(ui.Contain)
-		return
+// artworkSignal retries an unavailable official image while its view remains mounted.
+func (a *App) artworkSignal(url string) *ui.Signal[*ui.Bitmap] {
+	image := ui.NewSignal(a.gachaIcon(url))
+	if image.Peek() != nil || !a.running || !officialArtURL(url) {
+		return image
 	}
-	if url != "" && a.running {
-		c.After(30 * time.Second)
+	c := ui.Current()
+	var cancel func()
+	var retry func()
+	retry = func() {
+		cancel = c.After(30*time.Second, func() {
+			img := a.gachaIcon(url)
+			image.Set(img)
+			if img == nil {
+				retry()
+			}
+		})
 	}
-	featureIcon(c, featureKind(label), 30, noteTone(c, label))
+	retry()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	return image
+}
+
+func (a *App) renderNoteIcon(label string) {
+	image := a.artworkSignal(noteArtworkURL(label))
+	ui.DynamicOn(image.Get, func(img *ui.Bitmap) {
+		if img != nil {
+			ui.Image(img).Fit(ui.Contain).Style(s.Width(38), s.Height(38))
+			return
+		}
+		tone := a.noteTone(label)
+		ui.Dynamic(func() {
+			featureIcon(featureKind(label), 30, tone())
+		})
+	})
 }

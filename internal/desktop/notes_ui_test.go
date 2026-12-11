@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -85,18 +86,18 @@ func TestNotesDetailPreview(t *testing.T) {
 			}
 		}
 		g.notes.snapshot = &account.Chronicle{Version: 1, AccountID: "123", Role: r, Section: "notes", Updated: time.Now().Unix(), Notes: entries}
-		view := func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(25).Gap(18).Background(c.Theme().Background).Children(func() {
-				ui.Text(c, "游戏详情 · "+noteTitle(code)).FontSize(23).Bold()
-				ui.Text(c, "演示数据 · 仅预览布局，非真实账号便笺").FontSize(13).TextColor(ui.Hex("#eaaa55"))
-				a.renderNotes(c, code)
+		view := func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(25), style.Gap(18), style.Background(style.Palette.Background)).Children(func() {
+				ui.Text("游戏详情 · "+noteTitle(code)).Style(style.FontSize(23), style.FontWeight(style.Bold))
+				ui.Text("演示数据 · 仅预览布局，非真实账号便笺").Style(style.FontSize(13), style.TextColor(style.Hex("#eaaa55")))
+				a.renderNotes(code)
 			})
 		}
 		width, height := 1050, 520
 		if os.Getenv("HOYO_NOTES_NARROW") == "1" {
 			width, height = 620, 900
 		}
-		tt := ui.NewTester(view, width, height)
+		tt := ui.NewTester(view, float32(width), float32(height))
 		if err := os.MkdirAll(out, 0755); err != nil {
 			t.Fatal(err)
 		}

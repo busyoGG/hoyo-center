@@ -199,7 +199,7 @@ func (c *Client) recordQuery(ctx context.Context, cookie string, r Role, endpoin
 	}
 	path := host + base + endpoint
 	scope := verificationScope{service: host + base, cookie: cookie, biz: r.GameBiz, region: r.Region, uid: r.GameUID}
-	if proof, ok := ctx.Value(verificationContextKey{}).(verificationProof); ok && proof.request != nil && time.Now().Before(proof.expires) && proof.request.scope == scope {
+	if proof, ok := c.verificationProofFor(ctx, scope); ok {
 		if proof.shared || (proof.request.path == path && proof.request.query == q.Encode() && proof.request.body == string(body)) {
 			h.Set("x-rpc-challenge", proof.challenge)
 		}

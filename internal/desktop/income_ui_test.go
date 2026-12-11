@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -73,10 +74,13 @@ func TestIncomeLayoutPreview(t *testing.T) {
 			a.theme.Mode = mode
 			v.cache[v.month] = snap
 			s.income = true
-			tester := ui.NewTester(func(c *ui.Context) {
-				a.colors(c)
-				ui.Column(c).Fill().Padding(24).Gap(14).Background(c.Theme().Background).Children(func() { ui.Text(c, "演示数据 · 非真实账号收入").FontSize(12); a.renderIncome(c, "hkrpg") })
-			}, width, 850)
+			tester := ui.NewTester(func() {
+				a.colors()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(14), style.Background(style.Palette.Background)).Children(func() {
+					ui.Text("演示数据 · 非真实账号收入").Style(style.FontSize(12))
+					a.renderIncome("hkrpg")
+				})
+			}, float32(width), 850)
 			if !tester.HasText("开拓月历") {
 				t.Fatal("not rendered")
 			}

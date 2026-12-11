@@ -90,7 +90,7 @@ func (c *Client) FetchIncome(ctx context.Context, w *Credential, s *Session, r R
 	}
 	h.Set("Referer", "https://act.mihoyo.com/")
 	scope := verificationScope{service: path, cookie: cookie, biz: r.GameBiz, region: r.Region, uid: r.GameUID}
-	if proof, ok := ctx.Value(verificationContextKey{}).(verificationProof); ok && proof.request != nil && proof.request.scope == scope && time.Now().Before(proof.expires) {
+	if proof, ok := c.verificationProofFor(ctx, scope); ok {
 		h.Set("x-rpc-challenge", proof.challenge)
 	}
 	d, headers, code, err := c.request(ctx, "资源收入", "GET", path, q, nil, h)
