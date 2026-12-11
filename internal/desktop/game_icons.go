@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 )
@@ -86,7 +87,7 @@ func featureKind(label string) string {
 		return "item"
 	}
 }
-func drawFeatureIcon(p *ui.Painter, r ui.Rect, kind string, tone ui.Color) {
+func drawFeatureIcon(p *ui.Painter, r ui.Rect, kind string, tone style.Color) {
 	x, y := r.X+r.W/2, r.Y+r.H/2
 	s := r.W / 24
 	path := &ui.Path{}
@@ -342,22 +343,22 @@ func drawFeatureIcon(p *ui.Painter, r ui.Rect, kind string, tone ui.Color) {
 	}
 	p.StrokePath(path, 1.6*s, tone)
 }
-func featureIcon(c *ui.Context, kind string, size float32, tone ui.Color) {
-	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { drawFeatureIcon(p, r, kind, tone) })
+func featureIcon(kind string, size float32, tone style.Color) {
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) { drawFeatureIcon(p, r, kind, tone) })
 }
-func featureBadge(c *ui.Context, label string, size float32) {
-	ui.Box(c).Size(size, size).Shrink(0).Radius(size * .28).Background(c.Theme().Accent.Alpha(.10)).Center().Children(func() { featureIcon(c, featureKind(label), size*.60, c.Theme().Accent) })
+func featureBadge(label string, size float32) {
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size*.28), style.Background(style.Palette.Accent.Alpha(.10)), style.Align(style.Center), style.Justify(style.Center)).Children(func() { featureIcon(featureKind(label), size*.60, style.Palette.Accent) })
 }
-func featureButton(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, "").Label(label).Gap(8).Children(func() { featureIcon(c, featureKind(label), 17, c.Theme().Text); ui.Text(c, label) })
+func featureButton(label string) ui.Element {
+	return ui.Button("").Label(label).Style(style.Gap(8)).Children(func() { featureIcon(featureKind(label), 17, style.Palette.Text); ui.Text(label) })
 }
-func featureHeading(c *ui.Context, title, subtitle string) {
-	ui.Row(c).FillWidth().Gap(13).AlignItems(ui.Center).Children(func() {
-		featureBadge(c, title, 46)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-			ui.Text(c, title).FontSize(24).Bold().Wrap()
+func featureHeading(title, subtitle string) {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(13), style.Align(style.Center)).Children(func() {
+		featureBadge(title, 46)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+			ui.Text(title).Style(style.FontSize(24), style.FontWeight(style.Bold))
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+				ui.Text(subtitle).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			}
 		})
 	})

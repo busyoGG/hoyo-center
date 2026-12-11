@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -13,14 +14,14 @@ func TestFeatureIconRenderedCoverage(t *testing.T) {
 	for _, mode := range []string{"dark", "light"} {
 		a := fixtureApp(t)
 		a.theme.Mode = mode
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.colors(c)
-			ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
+		tt := ui.NewTester(func() {
+			a.colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 				for _, kind := range kinds {
-					featureIcon(c, kind, 32, c.Theme().Text)
+					featureIcon(kind, 32, s.Palette.Text)
 				}
 			})
-		}, 32, len(kinds)*32)
+		}, 32, float32(len(kinds)*32))
 		im := tt.Image()
 		for i, kind := range kinds {
 			bg := im.At(0, i*32)

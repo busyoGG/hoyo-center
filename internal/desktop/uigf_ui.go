@@ -10,6 +10,7 @@ import (
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,38 +20,42 @@ type uigfPending struct {
 	role  account.Role
 }
 
-func (a *App) renderUIGF(c *ui.Context, code string, g *accountGameUI) {
-	_, hasRole := g.role()
-	ui.Row(c).Gap(8).Wrap().Children(func() {
-		if ui.Button(c, "导入 UIGF…").Disabled(g.action.busy || !hasRole).Clicked() {
+func (a *App) renderUIGF(code string, g *accountGameUI) {
+	g.revisionSignal()
+	ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+		ui.Button("导入 UIGF…").Disabled(func() bool { _ = g.revision.Get(); _, hasRole := g.role(); return g.action.busy || !hasRole }).OnClick(func() {
 			a.chooseUIGF(code)
-		}
-		if ui.Button(c, "导出 UIGF…").Disabled(g.action.busy || g.snapshot == nil || len(g.snapshot.IndividualPulls()) == 0).Clicked() {
+		})
+		ui.Button("导出 UIGF…").Disabled(func() bool {
+			_ = g.revision.Get()
+			return g.action.busy || g.snapshot == nil || len(g.snapshot.IndividualPulls()) == 0
+		}).OnClick(func() {
 			a.exportUIGF(code)
-		}
-		if ui.Button(c, "UIGF 格式").FontSize(11).TextColor(c.Theme().TextMuted).Clicked() {
+		})
+		ui.Button("UIGF 格式").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).OnClick(func() {
 			go mygo.Shell.OpenExternal("https://uigf.org/zh/standards/uigf.html")
+		})
+	})
+	a.renderUIGFPending(code, g)
+}
+
+func (a *App) renderUIGFPending(code string, g *accountGameUI) {
+	ui.Dynamic(func() {
+		if pending := g.uigfSelection().Get(); pending != nil {
+			ui.Column().Style(style.Gap(8), style.Padding(12), style.Radius(14), style.Background(style.Palette.Surface)).Children(func() {
+				ui.Textf("将合并 UID %s 的 %d 条逐抽记录；重复 ID 不叠加，其他账号不导入。", pending.role.GameUID, pending.count).Style(style.FontSize(13))
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.Button("确认合并记录").Disabled(func() bool { _ = g.revision.Get(); return g.action.busy }).OnClick(func() {
+						a.importUIGF(code)
+					})
+					ui.Button("取消导入").Disabled(func() bool { _ = g.revision.Get(); return g.action.busy }).OnClick(func() {
+						g.setUIGF(nil)
+					})
+				})
+			})
 		}
 	})
-	a.renderUIGFPending(c, code, g)
 }
-
-func (a *App) renderUIGFPending(c *ui.Context, code string, g *accountGameUI) {
-	if pending := g.uigf; pending != nil {
-		ui.Column(c).Gap(8).Padding(12).Radius(14).Background(c.Theme().Surface).Children(func() {
-			ui.Text(c, fmt.Sprintf("将合并 UID %s 的 %d 条逐抽记录；重复 ID 不叠加，其他账号不导入。", pending.role.GameUID, pending.count)).FontSize(13)
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "确认合并记录").Disabled(g.action.busy).Clicked() {
-					a.importUIGF(code)
-				}
-				if ui.Button(c, "取消导入").Disabled(g.action.busy).Clicked() {
-					g.uigf = nil
-				}
-			})
-		})
-	}
-}
-
 func uigfError(err error) string {
 	switch {
 	case errors.Is(err, account.ErrRoleMismatch):
@@ -73,6 +78,7 @@ func (a *App) chooseUIGF(code string) {
 	}
 	aid := s.accountID()
 	ctx, generation := g.action.begin(a.accountContext())
+	g.changed()
 	parent := a.Window
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Title: "导入 UIGF 记录", Filters: []mygo.FileFilter{{Name: "UIGF JSON", Extensions: []string{"json"}}}})
@@ -89,12 +95,14 @@ func (a *App) chooseUIGF(code string) {
 				return
 			}
 			g.action.stop()
+			g.changed()
 			if err != nil {
 				g.message = uigfError(err)
+				g.changed()
 				return
 			}
 			if parsed != nil {
-				g.uigf = &uigfPending{data: data, count: len(parsed.IndividualPulls()), role: r}
+				g.setUIGF(&uigfPending{data: data, count: len(parsed.IndividualPulls()), role: r})
 				g.message = "已读取文件 · 确认后合并到本机"
 			}
 		})
@@ -109,6 +117,7 @@ func (a *App) importUIGF(code string) {
 	}
 	aid, store := s.accountID(), s.store
 	_, generation := g.action.begin(a.accountContext())
+	g.changed()
 	go func() {
 		snap, _, err := store.ImportUIGF(pending.data, aid, pending.role)
 		a.Update(func() {
@@ -116,13 +125,17 @@ func (a *App) importUIGF(code string) {
 				return
 			}
 			g.action.stop()
+			g.changed()
 			if err != nil {
 				g.message = uigfError(err)
+				g.changed()
 				return
 			}
 			g.uigf = nil
+			g.uigfSelection().Set(nil)
 			g.snapshot = snap
 			g.message = "导入完成 · 已合并保存，重复记录不叠加"
+			g.changed()
 		})
 	}()
 }
@@ -180,13 +193,13 @@ func writeUIGF(path string, data []byte) error {
 }
 
 // Imported full draws remain distinct from official aggregate/5-star records.
-func (a *App) renderImportedPulls(c *ui.Context, g *accountGameUI, code string) {
+func (a *App) renderImportedPulls(g *accountGameUI, code string) {
 	rows := g.snapshot.IndividualPulls()
 	if len(rows) == 0 {
 		return
 	}
-	ui.Divider(c)
-	ui.Text(c, fmt.Sprintf("导入的逐抽记录 · %d 抽", len(rows))).FontSize(18).Bold()
+	ui.Divider()
+	ui.Textf("导入的逐抽记录 · %d 抽", len(rows)).Style(style.FontSize(18), style.FontWeight(style.Bold))
 	labels := map[string]map[string]string{
 		"hkrpg": {"11": "限定角色", "12": "限定光锥", "1": "常驻", "2": "新手", "21": "联动角色", "22": "联动光锥"},
 		"nap":   {"2": "独家频道", "3": "音擎频道", "1": "常驻频道", "5": "邦布频道"},
@@ -213,16 +226,16 @@ func (a *App) renderImportedPulls(c *ui.Context, g *accountGameUI, code string) 
 			}
 		}
 		stat := summarizeGenshin(records)
-		ui.Text(c, fmt.Sprintf("%s · %d 抽 · 高稀有 %d", label, stat.total, stat.five)).Bold().MarginTop(8)
+		ui.Textf("%s · %d 抽 · 高稀有 %d", label, stat.total, stat.five).Style(style.FontWeight(style.Bold), style.Margin(8, 0, 0, 0))
 		max := 90
 		if code == "nap" || p.Type == "12" || p.Type == "22" {
 			max = 80
 		}
 		for i := len(stat.fiveRows) - 1; i >= 0; i-- {
 			row := stat.fiveRows[i]
-			a.gachaRecord(c, row, row, "count", max, code)
+			a.gachaRecord(row, row, "count", max, code)
 			if row["interval_complete"] == false {
-				ui.Text(c, "起始记录 · 至少 "+accountText(row["count"])+" 抽").FontSize(11).TextColor(c.Theme().TextMuted)
+				ui.Text("起始记录 · 至少 "+accountText(row["count"])+" 抽").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			}
 		}
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -80,8 +81,8 @@ func TestNewGameUIAndIsolation(t *testing.T) {
 	for _, code := range []string{"bh3", "hyg"} {
 		t.Run(code, func(t *testing.T) {
 			a, s := extraGamesDemo(t, code)
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Gap(12).Children(func() { a.renderOverview(c, code); a.renderNotes(c, code); a.renderGameShortcuts(c, code) })
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(12)).Children(func() { a.renderOverview(code); a.renderNotes(code); a.renderGameShortcuts(code) })
 			}, 720, 1100)
 			if !tt.HasText(characterListLabel(code) + " ›") {
 				t.Fatal("new character entry missing")
@@ -92,7 +93,9 @@ func TestNewGameUIAndIsolation(t *testing.T) {
 			a.openCharacters(code)
 			g := s.game(code)
 			g.profile.selected = "101"
-			tt = ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Gap(12).Children(func() { a.renderCharacters(c, code) }) }, 720, 1100)
+			tt = ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(12)).Children(func() { a.renderCharacters(code) })
+			}, 720, 1100)
 			if code == "hyg" && (tt.HasText("技能") || tt.HasText("武器") || strings.Contains(strings.Join(tt.Texts(), " "), "Lv.")) {
 				t.Fatal("resident contains fabricated combat fields")
 			}
@@ -120,21 +123,21 @@ func TestExtraGamePreviews(t *testing.T) {
 				if page == "detail" {
 					g.profile.selected = "101"
 				}
-				view := func(c *ui.Context) {
-					ui.Column(c).Fill().Padding(22).Gap(18).Children(func() {
-						ui.Text(c, "演示数据 · 非真实账号读数").FontSize(13).TextColor(ui.Hex("#e8be7c"))
-						ui.Text(c, account.Game(code).Name).FontSize(25).Bold()
+				view := func() {
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(22), style.Gap(18)).Children(func() {
+						ui.Text("演示数据 · 非真实账号读数").Style(style.FontSize(13), style.TextColor(style.Hex("#e8be7c")))
+						ui.Text(account.Game(code).Name).Style(style.FontSize(25), style.FontWeight(style.Bold))
 						switch page {
 						case "overview":
-							a.renderOverview(c, code)
-							a.renderNotes(c, code)
-							a.renderGameShortcuts(c, code)
+							a.renderOverview(code)
+							a.renderNotes(code)
+							a.renderGameShortcuts(code)
 						case "characters", "detail":
-							a.renderCharacters(c, code)
+							a.renderCharacters(code)
 						}
 					})
 				}
-				tt := ui.NewTester(view, width, 1050)
+				tt := ui.NewTester(view, float32(width), 1050)
 				suffix := "wide"
 				if width == 620 {
 					suffix = "narrow"

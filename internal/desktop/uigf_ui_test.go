@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,8 +22,8 @@ func TestUIGFImportPreviewAndImportedSRecords(t *testing.T) {
 		{"id": "2", "rank_type": "4", "name": "导入S级角色", "item_id": "2"},
 	}}}}
 	g.uigf = &uigfPending{count: 2, role: r}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Gap(16).Padding(24).Children(func() { a.renderUIGF(c, "nap", g); a.renderImportedPulls(c, g, "nap") })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Gap(16), style.Padding(24)).Children(func() { a.renderUIGF("nap", g); a.renderImportedPulls(g, "nap") })
 	}, 1100, 600)
 	for _, label := range []string{"导入 UIGF…", "导出 UIGF…", "确认合并记录", "导入S级角色"} {
 		if !tt.HasText(label) {

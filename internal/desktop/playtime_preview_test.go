@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/busyoGG/hoyo-center/internal/launch"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -35,13 +36,13 @@ func TestPlaytimeTypographyPreview(t *testing.T) {
 			p.summary.Days[day] = 103 * 60000
 			p.summary.Records = []launch.Record{{ID: "demo1", Profile: "日常游玩 · 推荐方案", Status: "normal", Start: now.Add(10 * time.Hour).UnixMilli(), End: now.Add(11*time.Hour + 16*time.Minute).UnixMilli(), DurationMS: 76 * 60000, Segments: []launch.Segment{{Day: day, DurationMS: 76 * 60000, OffsetSeconds: 8 * 3600}}}, {ID: "demo2", Profile: "画质对照 · 自定义方案", Status: "forced", Partial: true, Start: now.Add(13 * time.Hour).UnixMilli(), End: now.Add(13*time.Hour + 27*time.Minute).UnixMilli(), DurationMS: 27 * 60000, Segments: []launch.Segment{{Day: day, DurationMS: 27 * 60000, OffsetSeconds: 8 * 3600}}}}
 			a.openPlaytime("hk4e")
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.colors(c)
-				ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-					ui.Text(c, "演示数据 · 非真实游玩时长").FontSize(11).Padding(8, 24)
-					a.renderPlaytime(c, "hk4e")
+			tt := ui.NewTester(func() {
+				a.colors()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
+					ui.Text("演示数据 · 非真实游玩时长").Style(style.FontSize(11), style.Padding(8, 24))
+					a.renderPlaytime("hk4e")
 				})
-			}, width, 1250)
+			}, float32(width), 1250)
 			for _, label := range []string{"累计游玩", "所选月份", "当日会话", "日常游玩 · 推荐方案", "正常结束"} {
 				if !tt.HasText(label) {
 					t.Fatal(label, tt.Texts())

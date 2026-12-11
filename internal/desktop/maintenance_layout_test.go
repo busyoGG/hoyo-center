@@ -9,7 +9,7 @@ import (
 func TestMaintenanceCardsSideBySideAndWrap(t *testing.T) {
 	a := fixtureApp(t)
 	for _, width := range []int{1200, 800} {
-		tt := ui.NewTester(a.View, width, 1600)
+		tt := ui.NewTester(a.View, float32(width), 1600)
 		update, _ := tt.Find("游戏更新")
 		refresh, ok := tt.Find("重新检查更新")
 		if !ok {

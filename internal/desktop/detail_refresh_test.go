@@ -5,6 +5,7 @@ import (
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/broadcasts"
 	"github.com/busyoGG/hoyo-center/internal/detailrefresh"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -104,9 +105,9 @@ func TestDetailRefreshSaveAndPreview(t *testing.T) {
 	}
 	for _, mode := range []string{"light", "dark"} {
 		a.theme.Mode = mode
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.colors(c)
-			ui.Column(c).Fill().Padding(24).Gap(16).Background(c.Theme().Background).Children(func() { ui.Text(c, "演示设置 · 不发起账号查询"); a.renderDetailRefreshSettings(c, "hkrpg") })
+		tt := ui.NewTester(func() {
+			a.colors()
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(16), style.Background(style.Palette.Background)).Children(func() { ui.Text("演示设置 · 不发起账号查询"); a.renderDetailRefreshSettings("hkrpg") })
 		}, 720, 650)
 		if !tt.HasText("详情页定时刷新") {
 			t.Fatal(tt.Texts())

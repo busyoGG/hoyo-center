@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"math"
 	"testing"
@@ -12,7 +13,9 @@ func TestGameShortcutsHorizontalAndWrap(t *testing.T) {
 		t.Run(item.code, func(t *testing.T) {
 			labels := []string{"游玩记录 · " + formatPlaytime(0) + " ›", item.label, "着色器预热 ›"}
 			for _, width := range []float32{780, 340} {
-				tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { a.renderGameShortcuts(c, item.code) }) }, int(width), 420)
+				tt := ui.NewTester(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.renderGameShortcuts(item.code) })
+				}, width, 420)
 				first, ok := tt.Find(labels[0])
 				if !ok {
 					t.Fatal(tt.Texts())

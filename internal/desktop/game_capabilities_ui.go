@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/busyoGG/hoyo-center/internal/account"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,31 +15,31 @@ func characterListLabel(code string) string {
 	}
 	return "角色信息"
 }
-func (a *App) renderResidentDetail(c *ui.Context, ch account.CharacterItem) {
-	ui.Row(c).FillWidth().Gap(16).Children(func() {
-		a.profileArtwork(c, ch.Icon, ch.Name, 90)
-		ui.Column(c).Gap(10).Children(func() {
-			ui.Text(c, ch.Name).FontSize(24).Bold()
-			ui.Text(c, "居民 · 官方图鉴数据").FontSize(12).TextColor(c.Theme().TextMuted)
+func (a *App) renderResidentDetail(ch account.CharacterItem) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+		a.profileArtwork(ch.Icon, ch.Name, 90)
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text(ch.Name).Style(s.FontSize(24), s.FontWeight(s.Bold))
+			ui.Text("居民 · 官方图鉴数据").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
 	})
-	renderProfilePairs(c, ch.Properties)
-	ui.Text(c, "居民列表展示官方名称与好感等级；仅显示该玩法实际提供的信息。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+	renderProfilePairs(ch.Properties)
+	ui.Text("居民列表展示官方名称与好感等级；仅显示该玩法实际提供的信息。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 }
-func (a *App) renderGameCapabilities(c *ui.Context, code string) {
+func (a *App) renderGameCapabilities(code string) {
 	game := account.Game(code)
-	ui.Text(c, game.Name+" · 账号功能").FontSize(23).Bold()
-	ui.Text(c, "只展示已核实的官方数据；各游戏玩法不同，不强行复制不适用的功能。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-	ui.Row(c).Wrap().Gap(10).Children(func() {
-		if ui.Button(c, "账号概览 ›").Clicked() {
+	ui.Text(game.Name+" · 账号功能").Style(s.FontSize(23), s.FontWeight(s.Bold))
+	ui.Text("只展示已核实的官方数据；各游戏玩法不同，不强行复制不适用的功能。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Row().Style(s.Wrap(true), s.Gap(10)).Children(func() {
+		ui.Button("账号概览 ›").OnClick(func() {
 			a.closeAccount()
 			a.SelectGame(code)
-		}
-		if ui.Button(c, characterListLabel(code)+" ›").Clicked() {
+		})
+		ui.Button(characterListLabel(code) + " ›").OnClick(func() {
 			a.openCharacters(code)
-		}
-		if len(account.BattleModes(game.Biz)) > 0 && ui.Button(c, "战绩 · 配队 ›").Clicked() {
-			a.openChronicle(code)
+		})
+		if len(account.BattleModes(game.Biz)) > 0 {
+			ui.Button("战绩 · 配队 ›").OnClick(func() { a.openChronicle(code) })
 		}
 	})
 	messages := []string{}
@@ -52,9 +53,9 @@ func (a *App) renderGameCapabilities(c *ui.Context, code string) {
 		messages = append(messages, "实时便笺：尚未核实可用来源，不展示虚构体力或日常进度。")
 	}
 	for _, msg := range messages {
-		ui.Column(c).FillWidth().Padding(16).Radius(16).Background(c.Theme().Surface).Children(func() { ui.Text(c, msg).FontSize(13).Wrap() })
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Radius(16), s.Background(s.Palette.Surface)).Children(func() { ui.Text(msg).Style(s.FontSize(13)) })
 	}
-	ui.Text(c, "游玩记录、启动设置、截图查看不依赖米游社接口，仍可正常使用。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+	ui.Text("游玩记录、启动设置、截图查看不依赖米游社接口，仍可正常使用。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 }
 
 func characterViewLabel(code string) string {

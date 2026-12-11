@@ -5,6 +5,7 @@ import (
 	"github.com/busyoGG/hoyo-center/internal/apppaths"
 	"github.com/busyoGG/hoyo-center/internal/detailrefresh"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strconv"
 	"strings"
@@ -234,67 +235,89 @@ func (a *App) resumeDetailRefresh(code string) {
 	q.current = "定时刷新已恢复 · 等待下一次间隔"
 	v.message = "定时刷新已恢复"
 }
-func (a *App) renderDetailRefreshSettings(c *ui.Context, code string) {
+func (a *App) renderDetailRefreshSettings(code string) {
 	v := a.detailRefreshState()
 	cfg := v.settings.Games[code]
-	ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-		featureIcon(c, "clock", 17, c.Theme().TextMuted)
-		label := "定时刷新未开启"
-		if cfg.Enabled {
-			label = fmt.Sprintf("每 %d 分钟刷新详情数据", cfg.Minutes)
+	open := ui.NewSignal(v.editing == code)
+	enabled := ui.NewSignal(cfg.Enabled)
+	minutes := ui.NewSignal(strconv.Itoa(cfg.Minutes))
+	message := ui.NewSignal(v.message)
+	label := ui.NewSignal(detailRefreshLabel(cfg))
+	ui.Watch(open.Get, func(current, _ bool) {
+		if !current && v.editing == code {
+			v.editing = ""
 		}
-		ui.Text(c, label).FontSize(11).TextColor(c.Theme().TextMuted)
+	})
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+		featureIcon("clock", 17, style.Palette.TextMuted)
+		ui.Text(label.Get).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		if q := a.accountSync[code]; q != nil {
 			id := accountSyncIdentity(a.accountState(), a.accountState().game(code), code)
 			if q.periodicPaused[id] && cfg.Enabled {
-				ui.Text(c, "已暂停").FontSize(11).TextColor(c.Theme().TextMuted)
-				if featureButton(c, "恢复定时刷新").FontSize(11).Clicked() {
+				ui.Text("已暂停").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				featureButton("恢复定时刷新").Style(style.FontSize(11)).OnClick(func() {
 					a.resumeDetailRefresh(code)
-				}
+					message.Set(v.message)
+				})
 			}
 		}
-		ui.Spacer(c)
-		if featureButton(c, "定时刷新设置").FontSize(11).Clicked() {
+		ui.Spacer()
+		featureButton("定时刷新设置").Style(style.FontSize(11)).OnClick(func() {
+			cfg := v.settings.Games[code]
 			v.editing = code
-			v.enabled = cfg.Enabled
-			v.minutes = strconv.Itoa(cfg.Minutes)
+			enabled.Set(cfg.Enabled)
+			minutes.Set(strconv.Itoa(cfg.Minutes))
 			v.message = ""
+			message.Set("")
+			open.Set(true)
+		})
+	})
+	ui.Dynamic(func() {
+		msg := message.Get()
+		if strings.HasPrefix(msg, "请先") {
+			ui.Text(msg).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		}
 	})
-	if v.editing != code {
-		if v.message != "" && strings.HasPrefix(v.message, "请先") {
-			ui.Text(c, v.message).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-		}
-		return
-	}
-	open := true
-	ui.Modal(c, &open, func() {
-		ui.Column(c).MaxWidth(520).Padding(22).Gap(16).Children(func() {
-			featureHeading(c, "详情页定时刷新", "当前游戏独立设置 · 重启后保留")
-			ui.Checkbox(c, &v.enabled, "启用定时刷新")
-			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "刷新间隔")
-				ui.TextInput(c, &v.minutes).Width(120).Label("刷新间隔分钟")
-				ui.Text(c, "分钟（5～1440）")
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label("详情页定时刷新")
+		ui.Column().Style(style.MaxWidth(520), style.Padding(22), style.Gap(16)).Children(func() {
+			featureHeading("详情页定时刷新", "当前游戏独立设置 · 重启后保留")
+			ui.Checkbox(enabled, "启用定时刷新")
+			ui.Row().Style(style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Text("刷新间隔")
+				ui.TextInput(minutes).Style(style.Width(120)).Label("刷新间隔分钟")
+				ui.Text("分钟（5～1440）")
 			})
-			ui.Text(c, "仅刷新本次已进入的游戏，使用当前账号角色；各项排队读取，不重叠。关闭窗口驻留时继续，退出后停止。验证或失败时暂停，不自动弹验证窗口。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-			ui.Text(c, "范围：概览、角色列表、便笺、卡池活动、周期战绩、抽卡记录与已支持余额。前瞻公告也按本间隔刷新，无需登录；单角色详情、收入和养成计算不定时请求。").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-			if v.message != "" {
-				ui.Text(c, v.message).FontSize(12).Wrap()
-			}
-			ui.Row(c).Gap(10).Children(func() {
-				if featureButton(c, "保存刷新设置").Clicked() {
+			ui.Text("仅刷新本次已进入的游戏，使用当前账号角色；各项排队读取，不重叠。关闭窗口驻留时继续，退出后停止。验证或失败时暂停，不自动弹验证窗口。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Text("范围：概览、角色列表、便笺、卡池活动、周期战绩、抽卡记录与已支持余额。前瞻公告也按本间隔刷新，无需登录；单角色详情、收入和养成计算不定时请求。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Dynamic(func() {
+				if msg := message.Get(); msg != "" {
+					ui.Text(msg).Style(style.FontSize(12))
+				}
+			})
+			ui.Row().Style(style.Gap(10)).Children(func() {
+				featureButton("保存刷新设置").OnClick(func() {
+					v.enabled = enabled.Peek()
+					v.minutes = minutes.Peek()
 					if a.saveDetailRefresh(code) {
+						label.Set(detailRefreshLabel(v.settings.Games[code]))
 						v.editing = ""
+						open.Set(false)
 					}
-				}
-				if featureButton(c, "取消").Clicked() {
+					message.Set(v.message)
+				})
+				featureButton("取消").OnClick(func() {
 					v.editing = ""
-				}
+					open.Set(false)
+				})
 			})
 		})
 	})
-	if !open {
-		v.editing = ""
+}
+
+func detailRefreshLabel(cfg detailrefresh.Game) string {
+	if cfg.Enabled {
+		return fmt.Sprintf("每 %d 分钟刷新详情数据", cfg.Minutes)
 	}
+	return "定时刷新未开启"
 }
