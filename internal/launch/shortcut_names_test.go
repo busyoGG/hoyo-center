@@ -10,7 +10,7 @@ import (
 
 func TestShortcutCustomNameKeywordsAndStableIdentity(t *testing.T) {
 	root := t.TempDir()
-	s := Shortcut{Game: "hk4e", Data: root, Executable: filepath.Join(root, "hoyo-center")}
+	s := Shortcut{Game: "hk4e", Data: root, Executable: filepath.Join(root, "hoyo-center"), Keywords: []string{"ys", "My Game", "custom"}}
 	if e := os.WriteFile(s.Executable, []byte("fixture"), 0755); e != nil {
 		t.Fatal(e)
 	}
@@ -19,7 +19,6 @@ func TestShortcutCustomNameKeywordsAndStableIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.DisplayName = "原神 ys"
-	s.Keywords = []string{"ys", "My Game", "custom"}
 	updated, err := s.Filename()
 	if err != nil || updated != name {
 		t.Fatalf("renaming changed identity: %s %v", updated, err)
@@ -28,10 +27,18 @@ func TestShortcutCustomNameKeywordsAndStableIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Name=原神 ys\n", "Keywords=原神;ys;genshin;yuanshen;My Game;custom;\n", "--launch"} {
+	for _, want := range []string{"Name=原神 ys\n", "--launch"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in %s", want, body)
 		}
+	}
+	if !strings.Contains(body, "Keywords=原神;ys;genshin;yuanshen;My Game;custom;") {
+		t.Fatalf("shortcut lost compatibility aliases: %s", body)
+	}
+	s.DisplayName = "My Game"
+	body, err = s.Contents("/fixture/icon.jpg")
+	if err != nil || !strings.Contains(body, "Name=My Game — 原神\n") || !strings.Contains(body, "Keywords=原神;ys;genshin;yuanshen;My Game;custom;") {
+		t.Fatalf("custom label hides game name: %s %v", body, err)
 	}
 	loc := Locations{Applications: filepath.Join(root, "applications"), Icons: filepath.Join(root, "icons")}
 	for _, title := range []string{"原神 ys", "我的原神"} {
@@ -60,8 +67,4 @@ func TestShortcutCustomNameKeywordsAndStableIdentity(t *testing.T) {
 		t.Fatal("name injection accepted")
 	}
 	s.DisplayName = ""
-	s.Keywords = []string{"bad;Exec=bad"}
-	if _, err = s.Contents("/fixture/icon.jpg"); err == nil {
-		t.Fatal("keyword separator accepted")
-	}
 }

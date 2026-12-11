@@ -18,7 +18,7 @@ func TestLaunchGraphicsDefaultExpanded(t *testing.T) {
 	if !e.advanced {
 		t.Fatal("graphics settings must default to expanded")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { e.view(c) }, 850, 2200)
+	tt := ui.NewTester(func() { e.view() }, 850, 2200)
 	if !tt.HasText("使用 DX12 启动") || !tt.HasText("DLL 覆盖") {
 		t.Fatal(tt.Texts())
 	}

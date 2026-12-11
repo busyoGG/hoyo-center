@@ -117,6 +117,7 @@ type Snapshot struct {
 	Pre        *Command `json:"pre"`
 	Post       *Command `json:"post"`
 	WaitForPre bool     `json:"wait_for_pre"`
+	Warnings   []string `json:"warnings,omitempty"`
 }
 type State string
 
@@ -137,19 +138,20 @@ func (s State) Label() string {
 }
 
 type Session struct {
-	ID           string  `json:"id"`
-	Game         string  `json:"game"`
-	ProfileName  string  `json:"profile_name"`
-	State        State   `json:"state"`
-	Message      string  `json:"message"`
-	ControlUnit  string  `json:"control_unit"`
-	GameUnit     string  `json:"game_unit"`
-	PreUnit      string  `json:"pre_unit"`
-	PostUnit     string  `json:"post_unit"`
-	ExitReason   *string `json:"exit_reason"`
-	ExitCode     *int    `json:"exit_code"`
-	Created      int64   `json:"created"`
-	NotifyLaunch bool    `json:"notify_launch"`
+	ID           string   `json:"id"`
+	Game         string   `json:"game"`
+	ProfileName  string   `json:"profile_name"`
+	State        State    `json:"state"`
+	Message      string   `json:"message"`
+	ControlUnit  string   `json:"control_unit"`
+	GameUnit     string   `json:"game_unit"`
+	PreUnit      string   `json:"pre_unit"`
+	PostUnit     string   `json:"post_unit"`
+	ExitReason   *string  `json:"exit_reason"`
+	ExitCode     *int     `json:"exit_code"`
+	Created      int64    `json:"created"`
+	NotifyLaunch bool     `json:"notify_launch"`
+	Warnings     []string `json:"warnings,omitempty"`
 }
 
 var games = map[string][2]string{"hk4e": {"原神", "YuanShen.exe"}, "hkrpg": {"崩坏：星穹铁道", "StarRail.exe"}, "nap": {"绝区零", "ZenlessZoneZero.exe"}, "bh3": {"崩坏3", "BH3.exe"}, "hyg": {"星布谷地", "PetitPlanet.exe"}}

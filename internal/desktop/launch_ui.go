@@ -16,6 +16,7 @@ import (
 	"github.com/busyoGG/hoyo-center/internal/launch"
 	"github.com/busyoGG/hoyo-center/internal/shader"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,29 +26,33 @@ var launchUIs = map[*App]*launchUIState{}
 var launchGames = []string{"hk4e", "hkrpg", "nap", "bh3", "hyg"}
 
 type launchUIState struct {
-	manager         *launch.Manager
-	known           map[string]bool
-	revision        map[string]uint64
-	ready, polling  bool
-	pending         map[string]bool
-	sessions        map[string]*launch.Session
-	profiles        map[string][]launch.Profile
-	defaults        map[string]string
-	errors          map[string]string
-	message         map[string]string
-	confirming      map[string]bool
-	editors         map[string]*launchEditor
-	shortcuts       map[string]*launchShortcutDialog
-	shortcutOpening map[string]bool
-	logs            map[string]*launchLog
-	calendars       map[string]*playtimeCalendar
-	playtimeGame    string
-	theme           ui.Theme
-	done            chan struct{}
+	manager           *launch.Manager
+	known             map[string]bool
+	revision          map[string]uint64
+	ready, polling    bool
+	pending           map[string]bool
+	sessions          map[string]*launch.Session
+	profiles          map[string][]launch.Profile
+	defaults          map[string]string
+	errors            map[string]string
+	message           map[string]string
+	confirming        map[string]bool
+	confirmSignals    map[string]*ui.Signal[bool]
+	viewSignals       map[string]*ui.Signal[int]
+	profileSignals    map[string]*ui.Signal[int]
+	profileSelections map[string]*ui.Signal[string]
+	readySignal       *ui.Signal[bool]
+	editors           map[string]*launchEditor
+	shortcuts         map[string]*launchShortcutDialog
+	shortcutOpening   map[string]bool
+	calendars         map[string]*playtimeCalendar
+	playtimeGame      string
+	theme             ui.Theme
+	done              chan struct{}
 }
 
 func newLaunchUIState() *launchUIState {
-	return &launchUIState{known: map[string]bool{}, revision: map[string]uint64{}, pending: map[string]bool{}, sessions: map[string]*launch.Session{}, profiles: map[string][]launch.Profile{}, defaults: map[string]string{}, errors: map[string]string{}, message: map[string]string{}, confirming: map[string]bool{}, editors: map[string]*launchEditor{}, shortcuts: map[string]*launchShortcutDialog{}, shortcutOpening: map[string]bool{}, logs: map[string]*launchLog{}, calendars: map[string]*playtimeCalendar{}, theme: *ui.DarkTheme(), done: make(chan struct{})}
+	return &launchUIState{known: map[string]bool{}, revision: map[string]uint64{}, pending: map[string]bool{}, sessions: map[string]*launch.Session{}, profiles: map[string][]launch.Profile{}, defaults: map[string]string{}, errors: map[string]string{}, message: map[string]string{}, confirming: map[string]bool{}, confirmSignals: map[string]*ui.Signal[bool]{}, viewSignals: map[string]*ui.Signal[int]{}, profileSignals: map[string]*ui.Signal[int]{}, profileSelections: map[string]*ui.Signal[string]{}, editors: map[string]*launchEditor{}, shortcuts: map[string]*launchShortcutDialog{}, shortcutOpening: map[string]bool{}, calendars: map[string]*playtimeCalendar{}, theme: *ui.DarkTheme(), done: make(chan struct{})}
 }
 
 func (a *App) initLaunch() {
@@ -127,9 +132,7 @@ func (a *App) pollLaunch() {
 				return
 			}
 			s.polling = false
-			if s.applyPoll(revisions, available, results) && a.Window != nil {
-				a.Window.Invalidate()
-			}
+			s.applyPoll(revisions, available, results)
 		})
 	}()
 }
@@ -145,14 +148,26 @@ type launchPollResult struct {
 
 // applyPoll runs on the UI thread. Polling alone must not rebuild the view.
 func (s *launchUIState) applyPoll(revisions map[string]uint64, available error, results map[string]launchPollResult) bool {
-	changed := s.ready != (available == nil)
+	wasReady := s.ready
+	changed := wasReady != (available == nil)
 	s.ready = available == nil
+	if changed && s.readySignal != nil {
+		s.readySignal.Set(s.ready)
+	}
 	message := ""
 	if available != nil {
 		message = "启动服务不可用：" + available.Error()
 	}
+	globalChanged := wasReady != (available == nil) || s.message[""] != message
 	changed = changed || s.message[""] != message
 	s.message[""] = message
+	if globalChanged {
+		for _, code := range launchGames {
+			if signal := s.viewSignals[code]; signal != nil {
+				signal.Set(signal.Peek() + 1)
+			}
+		}
+	}
 	for code, r := range results {
 		if s.revision[code] != revisions[code] || s.pending[code] {
 			continue
@@ -162,12 +177,13 @@ func (s *launchUIState) applyPoll(revisions map[string]uint64, available error, 
 			errorText = r.err.Error()
 		}
 		gameChanged := s.errors[code] != errorText
+		profilesChanged := false
 		if r.err != nil {
 			s.errors[code] = errorText
 		} else {
+			profilesChanged = !reflect.DeepEqual(s.profiles[code], r.profiles)
 			gameChanged = gameChanged || !s.known[code] ||
-				!reflect.DeepEqual(s.sessions[code], r.session) ||
-				!reflect.DeepEqual(s.profiles[code], r.profiles) || s.defaults[code] != r.def
+				!reflect.DeepEqual(s.sessions[code], r.session) || profilesChanged || s.defaults[code] != r.def
 			delete(s.errors, code)
 			s.known[code] = true
 			s.sessions[code], s.profiles[code], s.defaults[code] = r.session, r.profiles, r.def
@@ -177,14 +193,28 @@ func (s *launchUIState) applyPoll(revisions map[string]uint64, available error, 
 		if r.historyErr != nil {
 			historyError = r.historyErr.Error()
 		}
-		changed = changed || gameChanged || p.err != historyError
+		historyChanged := p.err != historyError
 		p.err = historyError
 		if r.historyErr == nil {
-			changed = changed || !reflect.DeepEqual(p.summary, r.summary)
+			summaryChanged := !reflect.DeepEqual(p.summary, r.summary)
+			historyChanged = historyChanged || summaryChanged
+			changed = changed || summaryChanged
 			p.summary = r.summary
 		}
-		if e := s.editors[code]; e != nil && gameChanged {
-			e.win.Invalidate()
+		if historyChanged {
+			p.changed()
+		}
+		changed = changed || gameChanged || historyChanged
+		if gameChanged && s.viewSignals[code] != nil {
+			s.viewSignals[code].Set(s.viewSignals[code].Peek() + 1)
+		}
+		if profilesChanged {
+			if signal := s.profileSignals[code]; signal != nil {
+				signal.Set(signal.Peek() + 1)
+			}
+			if editor := s.editors[code]; editor != nil {
+				editor.profileRevision.Set(editor.profileRevision.Peek() + 1)
+			}
 		}
 	}
 	return changed
@@ -215,6 +245,9 @@ func (a *App) launchAction(code, action string) {
 	if action == "start" {
 		if a.Busy(code) {
 			s.message[code] = "正在操作游戏文件，请等待任务结束"
+			if signal := s.viewSignals[code]; signal != nil {
+				signal.Set(signal.Peek() + 1)
+			}
 			return
 		}
 		if a.gameBlocked(code) || !s.ready || s.errors[code] != "" {
@@ -227,6 +260,9 @@ func (a *App) launchAction(code, action string) {
 	}
 	s.pending[code] = true
 	s.revision[code]++
+	if signal := s.viewSignals[code]; signal != nil {
+		signal.Set(signal.Peek() + 1)
+	}
 	s.confirming[code] = false
 	s.message[code] = "正在提交…"
 	m := s.manager
@@ -248,6 +284,9 @@ func (a *App) launchAction(code, action string) {
 			}
 			s.pending[code] = false
 			s.revision[code]++
+			if signal := s.viewSignals[code]; signal != nil {
+				signal.Set(signal.Peek() + 1)
+			}
 			if statusErr == nil {
 				s.sessions[code] = session
 				delete(s.errors, code)
@@ -267,97 +306,157 @@ func (a *App) launchAction(code, action string) {
 	}()
 }
 
-func (a *App) renderLaunch(c *ui.Context, code string) {
+func (a *App) renderLaunch(code string) {
+	c := ui.Current()
 	s := launchUIs[a]
 	if s == nil {
 		return
 	}
 	s.theme = *c.Theme()
-	ui.Column(c).Key("launch-" + code).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			label := "开始游戏"
-			if len(s.profiles[code]) == 0 {
-				label = "配置启动"
+	if a.pageRevision == nil {
+		a.pageRevision = ui.NewSignal(0)
+	}
+	view := s.viewSignals[code]
+	if view == nil {
+		view = ui.NewSignal(0)
+		s.viewSignals[code] = view
+	}
+	profiles := s.profileSignals[code]
+	if profiles == nil {
+		profiles = ui.NewSignal(0)
+		s.profileSignals[code] = profiles
+	}
+	if s.readySignal == nil {
+		s.readySignal = ui.NewSignal(s.ready)
+	}
+	confirm := s.confirmSignals[code]
+	if confirm == nil {
+		confirm = ui.NewSignal(s.confirming[code])
+		s.confirmSignals[code] = confirm
+	}
+	ui.Column().Key("launch-" + code).Style(style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			ui.PrimaryButton(func() string {
+				_ = view.Get()
+				label := "开始游戏"
+				if len(s.profiles[code]) == 0 {
+					label = "配置启动"
+				}
+				if session := s.sessions[code]; session != nil && (session.State.Active() || session.State == launch.Unknown) {
+					label = "游戏运行中"
+				} else if !s.known[code] {
+					label = "正在检查会话"
+				}
+				return "▶  " + label
+			}).Style(style.Height(44), style.Radius(18)).Disabled(func() bool {
+				_ = view.Get()
+				_ = s.readySignal.Get()
+				_ = a.pageRevision.Get()
+				return !s.ready || s.pending[code] || a.gameBlocked(code) || s.errors[code] != "" || a.Busy(code)
+			}).OnClick(func() { a.launchAction(code, "start") })
+			selection := s.profileSelections[code]
+			if selection == nil {
+				selection = ui.NewSignal(s.defaults[code])
+				s.profileSelections[code] = selection
 			}
-			if session := s.sessions[code]; session != nil && (session.State.Active() || session.State == launch.Unknown) {
-				label = "游戏运行中"
-			} else if !s.known[code] {
-				label = "正在检查会话"
-			}
-			if ui.PrimaryButton(c, "▶  "+label).Height(44).Radius(18).Disabled(!s.ready || s.pending[code] || a.gameBlocked(code) || s.errors[code] != "" || a.Busy(code)).Clicked() {
-				a.launchAction(code, "start")
-			}
-			selected := s.defaults[code]
-			launchProfileSelect(c, &selected, s.profiles[code], false)
-			if selected != s.defaults[code] {
-				a.setLaunchDefault(code, selected)
-			}
-			if featureButton(c, "创建快捷方式").Height(44).Padding(10, 12).Radius(18).Disabled(!s.ready || s.manager == nil || s.pending[code] || s.shortcutOpening[code] || a.maintenance || a.restartRequired).Clicked() {
+			launchProfileSelectSignal(selection, func() []launch.Profile { return s.profiles[code] }, false, func(selected string) {
+				if selected != s.defaults[code] {
+					a.setLaunchDefault(code, selected)
+				}
+			}, profiles)
+			featureButton("创建快捷方式").Style(style.Height(44), style.Padding(10, 12), style.Radius(18)).Disabled(func() bool {
+				_ = view.Get()
+				_ = s.readySignal.Get()
+				return !s.ready || s.manager == nil || s.pending[code] || s.shortcutOpening[code] || a.maintenance || a.restartRequired
+			}).OnClick(func() {
 				a.openLaunchShortcuts(code)
-			}
-			if launchIconButton(c, "settings", "启动设置").Clicked() {
+			})
+			launchIconButton("settings", "启动设置").OnClick(func() {
 				a.openLaunchEditor(code)
-			}
-			if launchIconButton(c, "diagnostic", "启动诊断").Clicked() {
+			})
+			launchIconButton("diagnostic", "启动诊断").OnClick(func() {
 				a.openDiagnostic(code)
+			})
+			ui.Show(func() bool {
+				_ = view.Get()
+				session := s.sessions[code]
+				return session != nil && (session.State.Active() || session.State == launch.Unknown)
+			}, func() {
+				ui.Button("强制停止").Style(style.Height(44), style.Radius(18)).Disabled(func() bool { _ = view.Get(); return s.pending[code] }).OnClick(func() { s.confirming[code] = true; confirm.Set(true) })
+			})
+		})
+		ui.Text(func() string {
+			_ = view.Get()
+			message := s.message[code]
+			if message == "" {
+				message = s.errors[code]
 			}
-			if launchIconButton(c, "log", "启动日志").Clicked() {
-				a.openLaunchLog(code)
+			if message == "" {
+				message = s.message[""]
 			}
-			if session := s.sessions[code]; session != nil && (session.State.Active() || session.State == launch.Unknown) {
-				if ui.Button(c, "强制停止").Height(44).Radius(18).Disabled(s.pending[code]).Clicked() {
-					s.confirming[code] = true
+			if message == "" {
+				if session := s.sessions[code]; session != nil {
+					message = session.State.Label() + " · " + session.Message
+					if len(session.Warnings) != 0 {
+						message += " · " + strings.Join(session.Warnings, "；")
+					}
+				} else {
+					message = "启动方案独立于游戏安装；首次使用请配置已有环境"
 				}
 			}
-		})
-		message := s.message[code]
-		if message == "" {
-			message = s.errors[code]
-		}
-		if message == "" {
-			message = s.message[""]
-		}
-		if message == "" {
-			if session := s.sessions[code]; session != nil {
-				message = session.State.Label() + " · " + session.Message
-			} else {
-				message = "启动方案独立于游戏安装；首次使用请配置已有环境"
+			return message
+		}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Dynamic(func() {
+			if !confirm.Get() {
+				return
 			}
-		}
-		ui.Text(c, message).FontSize(12).TextColor(c.Theme().TextMuted)
-		if s.confirming[code] {
-			ui.Column(c).Padding(12).Gap(8).Radius(18).Background(c.Theme().Surface).Children(func() {
-				ui.Text(c, "确认强制停止整个受管会话？未保存进度可能丢失。将停止游戏、前置脚本与清理脚本；共享 Prefix 可能影响其他程序，外部委托进程可能无法停止。")
-				ui.Row(c).Gap(8).Children(func() {
-					if ui.Button(c, "确认停止整个会话").Disabled(s.pending[code]).Clicked() {
-						a.launchAction(code, "stop")
-					}
-					if ui.Button(c, "取消").Clicked() {
-						s.confirming[code] = false
-					}
+			ui.Column().Style(style.Padding(12), style.Gap(8), style.Radius(18), style.Background(style.Palette.Surface)).Children(func() {
+				ui.Text("确认强制停止整个受管会话？未保存进度可能丢失。将停止游戏、前置脚本与清理脚本；共享 Prefix 可能影响其他程序，外部委托进程可能无法停止。")
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.Button("确认停止整个会话").Disabled(s.pending[code]).OnClick(func() { a.launchAction(code, "stop"); confirm.Set(false); s.confirming[code] = false })
+					ui.Button("取消").OnClick(func() { s.confirming[code] = false; confirm.Set(false) })
 				})
 			})
-		}
-		if session := s.sessions[code]; session != nil && session.State == launch.Unknown {
-			ui.Text(c, "状态未知：请先确认游戏和清理进程均已退出，再解除限制。")
-			if ui.Button(c, "我已确认全部退出，解除限制").Disabled(s.pending[code]).Clicked() {
-				a.launchAction(code, "ack")
-			}
-		}
+		})
+		ui.Show(func() bool {
+			_ = view.Get()
+			session := s.sessions[code]
+			return session != nil && session.State == launch.Unknown
+		}, func() {
+			ui.Text("状态未知：请先确认游戏和清理进程均已退出，再解除限制。")
+			ui.Button("我已确认全部退出，解除限制").Disabled(func() bool { _ = view.Get(); return s.pending[code] }).OnClick(func() { a.launchAction(code, "ack") })
+		})
 	})
 }
 
 // Vector icons do not depend on the system font supplying symbol/emoji glyphs.
-func launchIconButton(c *ui.Context, kind, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(kind)).Size(44, 44).Label(label)
-	color, bg := c.Theme().Text, c.Theme().Surface
-	if b.Hovered() {
-		bg = c.Theme().SurfaceHover
-	}
-	if b.Pressed() {
-		bg = c.Theme().SurfacePressed
-	}
+func launchIconButton(kind, label string) ui.Element {
+	b := ui.ButtonBase().Key(kind).Style(style.Width(44), style.Height(44)).Label(label)
+	color := style.Palette.Text
+	hovered, pressed := false, false
+	b.OnHover(func(in bool) { hovered = in; b.Repaint() })
+	b.OnPointer(func(event ui.PointerEvent) {
+		if event.Button != 0 {
+			return
+		}
+		switch event.Kind {
+		case ui.PointerPress:
+			pressed = true
+		case ui.PointerRelease, ui.PointerCancel:
+			pressed = false
+		default:
+			return
+		}
+		b.Repaint()
+	})
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
+		bg := style.Palette.Surface
+		if hovered {
+			bg = style.Palette.SurfaceHover
+		}
+		if pressed {
+			bg = style.Palette.SurfacePressed
+		}
 		p.FillPath(SuperellipsePath(r, 18), bg)
 		x, y := r.X+r.W/2, r.Y+r.H/2
 		path := &ui.Path{}
@@ -380,34 +479,53 @@ func launchIconButton(c *ui.Context, kind, label string) ui.Element {
 	return b
 }
 
-func launchProfileSelect(c *ui.Context, selected *string, profiles []launch.Profile, follow bool) bool {
-	label := "选择启动方案"
-	if follow && *selected == "" {
-		label = "始终使用默认方案"
-	}
-	for _, p := range profiles {
-		if p.ID == *selected {
-			label = p.Name
+func launchProfileSelect(initial string, profiles []launch.Profile, follow bool, onChange func(string)) {
+	launchProfileSelectSignal(ui.NewSignal(initial), func() []launch.Profile { return profiles }, follow, onChange, nil)
+}
+
+func launchProfileSelectSignal(selected *ui.Signal[string], profiles func() []launch.Profile, follow bool, onChange func(string), revision *ui.Signal[int]) {
+	label := func() string {
+		if revision != nil {
+			_ = revision.Get()
 		}
+		value := selected.Get()
+		if follow && value == "" {
+			return "始终使用默认方案"
+		}
+		for _, p := range profiles() {
+			if p.ID == value {
+				return p.Name
+			}
+		}
+		return "选择启动方案"
 	}
-	parts := ui.SelectBase(c, selected)
-	parts.Trigger.Label(label).MinWidth(180).Height(44).Radius(18).Padding(10, 14).Background(c.Theme().Surface).Border(1, c.Theme().Border).Children(func() { ui.Text(c, label+"  ▾") })
+	parts := ui.SelectBase(selected)
+	parts.Trigger.Label("启动方案").Style(style.MinWidth(180), style.Height(44), style.Radius(18), style.Padding(10, 14), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).OnChange(func() {
+		onChange(selected.Peek())
+	}).Children(func() { ui.Text(func() string { return label() + "  ▾" }) })
 	parts.Popup(func(panel ui.Element) {
-		panel.Padding(8).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(18).MaxHeight(280).Children(func() {
-			desktopScroll(c, nil).MaxHeight(260).Children(func() {
-				if follow {
-					parts.Item("").Children(func() { ui.Text(c, "始终使用默认方案") })
+		panel.Style(style.Padding(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(18), style.MaxHeight(280)).Children(func() {
+			ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+				renderOptions := func() {
+					current := profiles()
+					if follow {
+						parts.Item("").Children(func() { ui.Text("始终使用默认方案") })
+					}
+					if len(current) == 0 {
+						ui.Text("暂无方案，请打开启动设置")
+					}
+					for _, p := range current {
+						parts.Item(p.ID).Style(style.Padding(10), style.Radius(12)).Children(func() { ui.Text(p.Name) })
+					}
 				}
-				if len(profiles) == 0 {
-					ui.Text(c, "暂无方案，请打开启动设置")
-				}
-				for _, p := range profiles {
-					parts.Item(p.ID).Padding(10).Radius(12).Children(func() { ui.Text(c, p.Name) })
+				if revision != nil {
+					ui.Dynamic(func() { _ = revision.Get(); renderOptions() })
+				} else {
+					renderOptions()
 				}
 			})
 		})
 	})
-	return parts.Trigger.Changed()
 }
 
 func (a *App) setLaunchDefault(code, id string) {
@@ -417,16 +535,31 @@ func (a *App) setLaunchDefault(code, id string) {
 	}
 	s.pending[code] = true
 	s.revision[code]++
+	if signal := s.viewSignals[code]; signal != nil {
+		signal.Set(signal.Peek() + 1)
+	}
 	m := s.manager
 	go func() {
 		err := m.SetDefault(code, id)
 		a.Update(func() {
 			s.pending[code] = false
 			s.revision[code]++
+			if signal := s.viewSignals[code]; signal != nil {
+				signal.Set(signal.Peek() + 1)
+			}
 			if err != nil {
 				s.message[code] = err.Error()
 			} else {
 				s.defaults[code] = id
+				if selection := s.profileSelections[code]; selection != nil {
+					selection.Set(id)
+				}
+			}
+			if signal := s.profileSignals[code]; signal != nil {
+				signal.Set(signal.Peek() + 1)
+			}
+			if signal := s.viewSignals[code]; signal != nil {
+				signal.Set(signal.Peek() + 1)
 			}
 			a.pollLaunch()
 		})
@@ -447,80 +580,6 @@ func launchLogTail(text string) string {
 	return header + "\n（输出仅显示最近 128 KiB）\n" + text[start:]
 }
 
-type launchLog struct {
-	win      *mygo.Window
-	lastPoll time.Time
-	pending  bool
-	text     string
-	follow   bool
-	scroll   ui.ScrollState
-}
-
-func (a *App) openLaunchLog(code string) {
-	s := launchUIs[a]
-	if l := s.logs[code]; l != nil {
-		l.win.Show()
-		l.win.Focus()
-		return
-	}
-	l := &launchLog{text: "正在读取启动日志…", follow: true}
-	s.logs[code] = l
-	l.win = mygo.NewWindow(mygo.WindowOptions{Title: "启动日志 · " + code + " · 原始输出可能包含敏感信息", Width: 840, Height: 640, Content: ui.View(func(c *ui.Context) {
-		a.colors(c)
-		c.After(500 * time.Millisecond)
-		a.pollLaunchLog(code, l)
-		ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
-			if ui.Button(c, "复制原始日志（可能包含敏感信息）").Clicked() {
-				c.WriteClipboard(l.text)
-			}
-			if ui.Checkbox(c, &l.follow, "实时更新 · 跟随最新输出").Changed() && l.follow {
-				l.scroll.Y = math.MaxFloat32
-			}
-			desktopScroll(c, &l.scroll).Grow(1).MinHeight(0).Children(func() { ui.Text(c, l.text).Selectable().FontSize(13) })
-		})
-	})})
-	l.win.OnClosed(func() {
-		if s.logs[code] == l {
-			delete(s.logs, code)
-		}
-	})
-	l.win.Focus()
-	a.pollLaunchLog(code, l)
-}
-
-func (a *App) pollLaunchLog(code string, l *launchLog) {
-	s := launchUIs[a]
-	if s == nil || s.manager == nil || l.pending || time.Since(l.lastPoll) < 500*time.Millisecond {
-		return
-	}
-	l.pending = true
-	l.lastPoll = time.Now()
-	m := s.manager
-	go func() {
-		text, err := m.Logs(code)
-		if err != nil {
-			text = "暂时无法读取启动日志，正在重试。\n" + err.Error()
-		}
-		if text == "" {
-			text = "尚无启动日志"
-		}
-		text = launchLogTail(text)
-		a.Update(func() {
-			if s.logs[code] != l {
-				return
-			}
-			l.pending = false
-			if l.text != text {
-				l.text = text
-				if l.follow {
-					l.scroll.Y = math.MaxFloat32
-				}
-			}
-			l.win.Invalidate()
-		})
-	}()
-}
-
 type launchEnvRow struct{ name, value string }
 type launchEditor struct {
 	app                                                       *App
@@ -528,12 +587,21 @@ type launchEditor struct {
 	win                                                       *mygo.Window
 	profile                                                   launch.Profile
 	fields                                                    map[string]*string
+	fieldSignals                                              map[string]*ui.Signal[string]
+	compatSignal, protonSignal, advancedSignal                *ui.Signal[bool]
+	gamemodeSignal, mangohudSignal, waitSignal                *ui.Signal[bool]
+	environmentRevision                                       *ui.Signal[int]
+	lutrisOpenSignal                                          *ui.Signal[bool]
+	scanRevision, profileRevision                             *ui.Signal[int]
+	profileSelection                                          *ui.Signal[string]
 	environment                                               []launchEnvRow
 	compatibility, proton, advanced, wait, gamemode, mangohud bool
 	pending, scanning, lutrisOpen                             bool
 	tools                                                     []launch.Tool
 	umu                                                       string
 	message, warnings                                         string
+	messageSignal, warningsSignal                             *ui.Signal[string]
+	pendingSignal, scanningSignal                             *ui.Signal[bool]
 	lutris                                                    []launch.LutrisEntry
 	lutrisSelected                                            string
 }
@@ -542,12 +610,23 @@ var launchFieldLabels = map[string]string{
 	"name": "方案名称", "script": "可执行脚本（需要 #!；其他配置由脚本负责）", "tool": "Wine 可执行文件 / Proton 目录", "umu": "umu-run（留空自动检测系统与 Lutris）", "prefix": "Prefix 路径（可填写尚不存在的新路径）", "exe": "入口程序", "args": "参数（支持引号，不执行 Shell）", "cwd": "工作目录（留空为入口目录）", "wrapper": "命令包装器", "gamescope": "Gamescope 命令与参数（留空禁用）", "dpi": "DPI（48–768；留空保持原值；96 = 100%，144 = 150%）", "dll": "DLL 覆盖", "gameid": "umu GAMEID", "pre": "启动前脚本", "post": "结束后脚本", "mangohud_config": "MangoHud 配置文件（留空使用默认配置）",
 }
 
+func newLaunchEditor(app *App, game string) *launchEditor {
+	e := &launchEditor{app: app, game: game}
+	e.initOptionSignals()
+	return e
+}
+
 func (e *launchEditor) load(p launch.Profile) {
+	e.initOptionSignals()
 	e.profile = p
+	e.profileSelection.Set(p.ID)
 	e.fields = map[string]*string{}
 	for key := range launchFieldLabels {
 		v := ""
 		e.fields[key] = &v
+		if signal := e.fieldSignals[key]; signal != nil {
+			signal.Set("")
+		}
 	}
 	e.environment = nil
 	e.compatibility = p.Method.Kind == "compatibility"
@@ -588,11 +667,74 @@ func (e *launchEditor) load(p launch.Profile) {
 		e.set("gameid", "umu-default")
 	}
 	e.fillUmu()
+	e.syncOptionSignals()
+	if e.environmentRevision != nil {
+		e.environmentRevision.Set(e.environmentRevision.Peek() + 1)
+	}
+}
+func (e *launchEditor) syncOptionSignals() {
+	if e.compatSignal == nil {
+		return
+	}
+	e.compatSignal.Set(e.compatibility)
+	e.protonSignal.Set(e.proton)
+	e.advancedSignal.Set(e.advanced)
+	e.gamemodeSignal.Set(e.gamemode)
+	e.mangohudSignal.Set(e.mangohud)
+	e.waitSignal.Set(e.wait)
+}
+func (e *launchEditor) initOptionSignals() {
+	if e.compatSignal != nil {
+		return
+	}
+	e.compatSignal = ui.NewSignal(e.compatibility)
+	e.protonSignal = ui.NewSignal(e.proton)
+	e.advancedSignal = ui.NewSignal(e.advanced)
+	e.gamemodeSignal = ui.NewSignal(e.gamemode)
+	e.mangohudSignal = ui.NewSignal(e.mangohud)
+	e.waitSignal = ui.NewSignal(e.wait)
+	e.pendingSignal = ui.NewSignal(e.pending)
+	e.scanningSignal = ui.NewSignal(e.scanning)
+	e.messageSignal = ui.NewSignal(e.message)
+	e.warningsSignal = ui.NewSignal(e.warnings)
+	e.lutrisOpenSignal = ui.NewSignal(e.lutrisOpen)
+	e.scanRevision = ui.NewSignal(0)
+	e.profileRevision = ui.NewSignal(0)
+	e.profileSelection = ui.NewSignal("")
+}
+func (e *launchEditor) setPending(pending bool) {
+	e.pending = pending
+	e.pendingSignal.Set(pending)
+}
+func (e *launchEditor) setScanning(scanning bool) {
+	e.scanning = scanning
+	e.scanningSignal.Set(scanning)
+}
+func (e *launchEditor) setMessage(message string) {
+	e.message = message
+	e.messageSignal.Set(message)
+}
+func (e *launchEditor) setWarnings(warnings string) {
+	e.warnings = warnings
+	e.warningsSignal.Set(warnings)
 }
 func (e *launchEditor) set(key, value string) {
 	if p := e.fields[key]; p != nil {
 		*p = value
 	}
+	if signal := e.fieldSignals[key]; signal != nil {
+		signal.Set(value)
+	}
+}
+
+func (e *launchEditor) fieldSignal(key string) *ui.Signal[string] {
+	if e.fieldSignals == nil {
+		e.fieldSignals = make(map[string]*ui.Signal[string])
+	}
+	if e.fieldSignals[key] == nil {
+		e.fieldSignals[key] = ui.NewSignal(e.value(key))
+	}
+	return e.fieldSignals[key]
 }
 func (e *launchEditor) value(key string) string {
 	if p := e.fields[key]; p != nil {
@@ -636,7 +778,7 @@ func (e *launchEditor) setDX12(enabled bool) error {
 	return nil
 }
 
-func (e *launchEditor) renderGraphicsAPI(c *ui.Context) {
+func (e *launchEditor) renderGraphicsAPI() {
 	args, err := launch.SplitWords(e.value("args"))
 	dx12 := false
 	for _, arg := range args {
@@ -644,15 +786,15 @@ func (e *launchEditor) renderGraphicsAPI(c *ui.Context) {
 			dx12 = true
 		}
 	}
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		if ui.Switch(c, &dx12).Label("使用 DX12 启动").Disabled(err != nil).Changed() {
-			if err := e.setDX12(dx12); err != nil {
-				e.message = err.Error()
+	selected := ui.NewSignal(dx12)
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Switch(selected, "使用 DX12 启动").Disabled(err != nil).OnChange(func() {
+			if err := e.setDX12(selected.Peek()); err != nil {
+				e.setMessage(err.Error())
 			}
-		}
-		ui.Text(c, "使用 DX12 启动")
+		})
 	})
-	ui.Text(c, "开启使用 -use-d3d12；关闭使用 -force-d3d11。保存方案后生效，不自动启动游戏。").FontSize(12)
+	ui.Text("开启使用 -use-d3d12；关闭使用 -force-d3d11。保存方案后生效，不自动启动游戏。").Style(style.FontSize(12))
 }
 
 func (e *launchEditor) draft() (launch.Profile, error) {
@@ -732,7 +874,7 @@ func (a *App) openLaunchEditor(code string) {
 		e.win.Focus()
 		return
 	}
-	e := &launchEditor{app: a, game: code}
+	e := newLaunchEditor(a, code)
 	p := launch.ScriptProfile(code)
 	for _, v := range s.profiles[code] {
 		if v.ID == s.defaults[code] {
@@ -755,17 +897,20 @@ func (e *launchEditor) scan() {
 	if e.scanning {
 		return
 	}
-	e.scanning = true
+	e.setScanning(true)
 	go func() {
 		tools := launch.DiscoverTools()
 		umu := launch.DiscoverUmu()
 		entries := launch.DiscoverLutris()
 		e.app.Update(func() {
-			e.scanning = false
+			e.setScanning(false)
 			e.tools = tools
 			e.umu = umu
 			e.lutris = entries
 			e.fillUmu()
+			if e.scanRevision != nil {
+				e.scanRevision.Set(e.scanRevision.Peek() + 1)
+			}
 			e.win.Invalidate()
 		})
 	}()
@@ -778,27 +923,28 @@ func (e *launchEditor) work(fn func(*launch.Manager) error, done func()) {
 	if s == nil || s.manager == nil {
 		return
 	}
-	e.pending = true
+	e.setPending(true)
 	s.revision[e.game]++
-	e.message = "正在处理…"
+	e.setMessage("正在处理…")
 	m := s.manager
 	go func() {
 		err := fn(m)
 		profiles, readErr := m.Profiles(e.game)
 		def, _ := m.DefaultProfile(e.game)
 		e.app.Update(func() {
-			e.pending = false
+			e.setPending(false)
 			s.revision[e.game]++
 			if err != nil {
-				e.message = err.Error()
+				e.setMessage(err.Error())
 			} else {
-				e.message = "操作完成，下次启动生效"
+				e.setMessage("操作完成，下次启动生效")
 				if done != nil {
 					done()
 				}
 			}
 			if readErr == nil {
 				s.profiles[e.game] = profiles
+				e.profileRevision.Set(e.profileRevision.Peek() + 1)
 				if def != nil {
 					s.defaults[e.game] = def.ID
 				} else {
@@ -813,7 +959,7 @@ func (e *launchEditor) work(fn func(*launch.Manager) error, done func()) {
 func (e *launchEditor) save(closeWindow, setDefault bool) {
 	p, err := e.draft()
 	if err != nil {
-		e.message = err.Error()
+		e.setMessage(err.Error())
 		return
 	}
 	e.work(func(m *launch.Manager) error {
@@ -829,6 +975,7 @@ func (e *launchEditor) save(closeWindow, setDefault bool) {
 		return nil
 	}, func() {
 		e.profile = p
+		e.profileSelection.Set(p.ID)
 		if closeWindow {
 			e.win.Close()
 		}
@@ -841,7 +988,7 @@ func (e *launchEditor) pick(key string) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Title: "选择启动配置路径", Directory: directory, CreateDirectories: true})
 		e.app.Update(func() {
 			if err != nil {
-				e.message = err.Error()
+				e.setMessage(err.Error())
 			} else if len(paths) > 0 {
 				e.set(key, paths[0])
 			}
@@ -849,233 +996,291 @@ func (e *launchEditor) pick(key string) {
 		})
 	}()
 }
-func (e *launchEditor) row(c *ui.Context, key string) {
-	ui.Column(c).Key(key).Gap(4).Children(func() {
-		ui.Text(c, launchFieldLabels[key]).FontSize(13)
-		ui.Row(c).Gap(8).Children(func() {
-			ui.TextInput(c, e.fields[key]).Grow(1).MinWidth(0).Radius(14).Label(launchFieldLabels[key])
+func (e *launchEditor) row(key string) {
+	ui.Column().Key(key).Style(style.Gap(4)).Children(func() {
+		ui.Text(launchFieldLabels[key]).Style(style.FontSize(13))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			signal := e.fieldSignal(key)
+			ui.TextInput(signal).Style(style.Grow(1), style.MinWidth(0), style.Radius(14)).Label(launchFieldLabels[key]).OnChange(func() { e.set(key, signal.Peek()) })
 			switch key {
 			case "script", "tool", "umu", "prefix", "exe", "cwd", "pre", "post", "mangohud_config":
-				if ui.Button(c, "选择…").Radius(14).Clicked() {
+				ui.Button("选择…").Style(style.Radius(14)).OnClick(func() {
 					e.pick(key)
-				}
+				})
 			}
 		})
 	})
 }
-func (e *launchEditor) view(c *ui.Context) {
+func (e *launchEditor) view() {
+	e.initOptionSignals()
 	s := launchUIs[e.app]
 	if s == nil {
 		return
 	}
-	e.app.colors(c)
-	ui.Column(c).Fill().Padding(20).Children(func() {
-		desktopScroll(c, nil).Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(12).Disabled(e.pending).Children(func() {
-				ui.Text(c, "启动设置").FontSize(24)
-				ui.Text(c, "方案独立于游戏安装；只使用已有工具，不会安装组件或修改 Lutris 原配置。").FontSize(12).TextColor(c.Theme().TextMuted)
-				selected := e.profile.ID
-				launchProfileSelect(c, &selected, s.profiles[e.game], false)
-				if selected != e.profile.ID {
+	e.app.colors()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+		desktopScroll(nil).Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Disabled(e.pendingSignal.Get).Children(func() {
+				ui.Text("启动设置").Style(style.FontSize(24))
+				ui.Text("方案独立于游戏安装；只使用已有工具，不会安装组件或修改 Lutris 原配置。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				launchProfileSelectSignal(e.profileSelection, func() []launch.Profile {
+					_ = e.profileRevision.Get()
+					return s.profiles[e.game]
+				}, false, func(selected string) {
 					for _, p := range s.profiles[e.game] {
 						if p.ID == selected {
-							e.warnings = ""
+							e.setWarnings("")
 							e.load(p)
 							break
 						}
 					}
-				}
-				ui.Row(c).Gap(8).Wrap().Children(func() {
-					if ui.Button(c, "新建").Clicked() {
-						e.warnings = ""
+				}, e.profileRevision)
+				ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+					ui.Button("新建").OnClick(func() {
+						e.setWarnings("")
 						e.load(launch.ScriptProfile(e.game))
-					}
-					if ui.Button(c, "复制").Clicked() {
+					})
+					ui.Button("复制").OnClick(func() {
 						p, err := e.draft()
 						if err != nil {
-							e.message = err.Error()
+							e.setMessage(err.Error())
 						} else {
 							p.ID = launch.ScriptProfile(e.game).ID
 							p.Name += " 副本"
-							e.warnings = ""
+							e.setWarnings("")
 							e.load(p)
 						}
-					}
-					if ui.Button(c, "删除").Clicked() {
+					})
+					ui.Button("删除").OnClick(func() {
 						id := e.profile.ID
-						e.work(func(m *launch.Manager) error { return m.DeleteProfile(id) }, func() { e.warnings = ""; e.load(launch.ScriptProfile(e.game)) })
-					}
-					if ui.Button(c, "设为默认").Clicked() {
+						e.work(func(m *launch.Manager) error { return m.DeleteProfile(id) }, func() {
+							e.setWarnings("")
+							e.load(launch.ScriptProfile(e.game))
+						})
+					})
+					ui.Button("设为默认").OnClick(func() {
 						e.save(false, true)
-					}
-					if ui.Button(c, "从 Lutris 导入…").Clicked() {
+					})
+					ui.Button("从 Lutris 导入…").OnClick(func() {
 						e.lutrisOpen = !e.lutrisOpen
+						e.lutrisOpenSignal.Set(e.lutrisOpen)
 						if e.lutrisOpen {
 							e.scan()
 						}
+					})
+				})
+				ui.Show(e.lutrisOpenSignal.Get, func() {
+					ui.DynamicOn(e.scanRevision.Get, func(int) { e.renderLutris() })
+				})
+				e.row("name")
+				method := ui.NewSignal("脚本启动")
+				if e.compatibility {
+					method.Set("兼容层启动")
+				}
+				ui.Watch(e.compatSignal.Get, func(value, _ bool) {
+					if value {
+						method.Set("兼容层启动")
+					} else {
+						method.Set("脚本启动")
 					}
 				})
-				if e.lutrisOpen {
-					e.renderLutris(c)
-				}
-				e.row(c, "name")
-				method := "脚本启动"
-				if e.compatibility {
-					method = "兼容层启动"
-				}
-				if ui.Select(c, &method, []string{"脚本启动", "兼容层启动"}).Changed() {
-					e.compatibility = method == "兼容层启动"
-				}
-				if !e.compatibility {
-					e.row(c, "script")
-				} else {
-					runner := "Wine"
-					if e.proton {
-						runner = "Proton + umu"
+				ui.Select(method, []string{"脚本启动", "兼容层启动"}).OnChange(func() {
+					e.compatibility = method.Peek() == "兼容层启动"
+					e.compatSignal.Set(e.compatibility)
+				})
+				ui.DynamicOn(e.compatSignal.Get, func(compat bool) {
+					if !compat {
+						e.row("script")
+						return
 					}
-					ui.Row(c).Gap(8).Children(func() {
-						if ui.Select(c, &runner, []string{"Wine", "Proton + umu"}).Width(190).Changed() {
-							proton := runner == "Proton + umu"
+					runner := ui.NewSignal("Wine")
+					if e.protonSignal.Peek() {
+						runner.Set("Proton + umu")
+					}
+					ui.Watch(e.protonSignal.Get, func(proton, _ bool) {
+						if proton {
+							runner.Set("Proton + umu")
+						} else {
+							runner.Set("Wine")
+						}
+					})
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						ui.Select(runner, []string{"Wine", "Proton + umu"}).Style(style.Width(190)).OnChange(func() {
+							proton := runner.Peek() == "Proton + umu"
 							if e.proton != proton {
 								e.set("tool", "")
 							}
 							e.proton = proton
 							e.fillUmu()
-						}
-						e.toolSelect(c)
-						if ui.Button(c, "扫描工具").Disabled(e.scanning).Clicked() {
-							e.scan()
-						}
+							e.protonSignal.Set(proton)
+						})
+						ui.DynamicOn(e.protonSignal.Get, func(bool) { e.toolSelect() })
+						ui.Button("扫描工具").Disabled(e.scanningSignal.Get).OnClick(func() { e.scan() })
 					})
 					for _, key := range []string{"tool", "prefix", "exe", "args", "cwd"} {
-						e.row(c, key)
+						e.row(key)
 					}
-					if e.proton {
-						e.row(c, "umu")
-						if e.value("umu") == "" {
-							ui.Text(c, "未检测到 umu-run，请安装或手动选择；不会自动下载。").FontSize(12)
-						}
-					}
-					if ui.Checkbox(c, &e.advanced, "显示／性能与高级设置").Changed() {
-						c.Invalidate()
-					}
-					if e.advanced {
-						e.renderGraphicsAPI(c)
-						ui.Text(c, "性能选项遵循工具；同步机制可通过兼容工具支持的环境变量配置。").FontSize(12)
-						ui.Row(c).Gap(16).Children(func() { ui.Checkbox(c, &e.gamemode, "GameMode"); ui.Checkbox(c, &e.mangohud, "启用 MangoHud") })
-						if e.mangohud {
-							e.row(c, "mangohud_config")
-							ui.Text(c, "需要系统／umu 环境中已有的 MangoHud；Proton 使用 Vulkan 图层，不注入宿主 LD_PRELOAD。").FontSize(12)
-						}
-						e.renderEnvironment(c)
-						for _, key := range []string{"dpi", "wrapper", "gamescope", "dll", "gameid", "pre", "post"} {
-							e.row(c, key)
-						}
-						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-							ui.Switch(c, &e.wait).Label("等待启动前脚本")
-							ui.Text(c, "等待启动前脚本结束后再启动游戏")
+					ui.Show(e.protonSignal.Get, func() {
+						e.row("umu")
+						ui.Show(func() bool { return e.fieldSignal("umu").Get() == "" }, func() {
+							ui.Text("未检测到 umu-run，请安装或手动选择；不会自动下载。").Style(style.FontSize(12))
 						})
-						ui.Text(c, "DPI 启动时写入所选 Prefix，共享程序也会受影响；留空保持原值，不自动恢复。").FontSize(12)
-						ui.Text(c, "保存不会创建 Prefix；首次启动由 Wine／umu 初始化新路径。共享 Prefix 可能影响其他程序；umu 首次运行可能下载运行环境。").FontSize(12)
-					}
-				}
-				if e.warnings != "" {
-					ui.Text(c, e.warnings).Selectable().TextColor(c.Theme().Warning)
-				}
-				if e.message != "" {
-					ui.Text(c, e.message).Selectable()
-				}
-				ui.Row(c).Gap(12).Children(func() {
-					if ui.PrimaryButton(c, "保存方案").Radius(18).Clicked() {
+					})
+					ui.Checkbox(e.advancedSignal, "显示／性能与高级设置").OnChange(func() { e.advanced = e.advancedSignal.Peek() })
+					ui.Show(e.advancedSignal.Get, func() {
+						e.renderGraphicsAPI()
+						ui.Text("性能选项遵循工具；同步机制可通过兼容工具支持的环境变量配置。").Style(style.FontSize(12))
+						ui.Row().Style(style.Gap(16)).Children(func() {
+							ui.Checkbox(e.gamemodeSignal, "GameMode").OnChange(func() { e.gamemode = e.gamemodeSignal.Peek() })
+							ui.Checkbox(e.mangohudSignal, "启用 MangoHud").OnChange(func() { e.mangohud = e.mangohudSignal.Peek() })
+						})
+						ui.Show(e.mangohudSignal.Get, func() {
+							e.row("mangohud_config")
+							ui.Text("需要系统／umu 环境中已有的 MangoHud；Proton 使用 Vulkan 图层，不注入宿主 LD_PRELOAD。").Style(style.FontSize(12))
+						})
+						e.renderEnvironment()
+						for _, key := range []string{"dpi", "wrapper", "gamescope", "dll", "gameid", "pre", "post"} {
+							e.row(key)
+						}
+						ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+							ui.Switch(e.waitSignal, "等待启动前脚本").OnChange(func() { e.wait = e.waitSignal.Peek() })
+							ui.Text("等待启动前脚本结束后再启动游戏")
+						})
+						ui.Text("DPI 启动时写入所选 Prefix，共享程序也会受影响；留空保持原值，不自动恢复。").Style(style.FontSize(12))
+						ui.Text("保存不会创建 Prefix；首次启动由 Wine／umu 初始化新路径。共享 Prefix 可能影响其他程序；umu 首次运行可能下载运行环境。").Style(style.FontSize(12))
+					})
+				})
+				ui.Show(func() bool { return e.warningsSignal.Get() != "" }, func() {
+					ui.Text(e.warningsSignal.Get).Selectable().Style(style.TextColor(style.Palette.Warning))
+				})
+				ui.Show(func() bool { return e.messageSignal.Get() != "" }, func() {
+					ui.Text(e.messageSignal.Get).Selectable()
+				})
+				ui.Row().Style(style.Gap(12)).Children(func() {
+					ui.PrimaryButton("保存方案").Style(style.Radius(18)).OnClick(func() {
 						e.save(true, false)
-					}
-					if ui.Button(c, "创建快捷方式…").Radius(18).Clicked() {
+					})
+					ui.Button("创建快捷方式…").Style(style.Radius(18)).OnClick(func() {
 						e.openShortcuts()
-					}
-					if ui.Button(c, "取消").Clicked() {
+					})
+					ui.Button("取消").OnClick(func() {
 						e.win.Close()
-					}
+					})
 				})
 			})
 		})
 	})
 }
-func (e *launchEditor) toolSelect(c *ui.Context) {
-	value := e.value("tool")
-	label := "选择已发现的工具"
-	if value != "" {
-		label = "自定义路径"
-	}
+func (e *launchEditor) toolSelect() {
+	selected := ui.NewSignal(e.value("tool"))
 	runner := launch.Wine
 	if e.proton {
 		runner = launch.Proton
 	}
-	for _, t := range e.tools {
-		if t.Runner == runner && t.Path == value {
-			label = t.Name
+	label := func() string {
+		_ = e.scanRevision.Get()
+		value := selected.Get()
+		for _, tool := range e.tools {
+			if tool.Runner == runner && tool.Path == value {
+				return tool.Name
+			}
 		}
+		if value != "" && value != "\x00browse" {
+			return "自定义路径"
+		}
+		return "选择已发现的工具"
 	}
-	parts := ui.SelectBase(c, &value)
-	parts.Trigger.MinWidth(220).Padding(10, 14).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(14).Label("兼容工具").Children(func() { ui.Text(c, label+"  ▾") })
+	parts := ui.SelectBase(selected)
+	parts.Trigger.Label("兼容工具").Style(style.MinWidth(220), style.Padding(10, 14), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(14)).OnChange(func() {
+		value := selected.Peek()
+		if value == "\x00browse" {
+			selected.Set(e.value("tool"))
+			e.pick("tool")
+		} else {
+			e.set("tool", value)
+		}
+	}).Children(func() { ui.Text(func() string { return label() + "  ▾" }) })
 	parts.Popup(func(panel ui.Element) {
-		panel.Padding(8).Radius(18).Background(c.Theme().Surface).Border(1, c.Theme().Border).MaxHeight(280).Children(func() {
-			desktopScroll(c, nil).MaxHeight(260).Children(func() {
-				for _, t := range e.tools {
-					if t.Runner == runner {
-						parts.Item(t.Path).Children(func() { ui.Text(c, t.Name) })
+		panel.Style(style.Padding(8), style.Radius(18), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.MaxHeight(280)).Children(func() {
+			ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
+				ui.Dynamic(func() {
+					_ = e.scanRevision.Get()
+					for _, tool := range e.tools {
+						if tool.Runner == runner {
+							parts.Item(tool.Path).Children(func() { ui.Text(tool.Name) })
+						}
 					}
-				}
-				parts.Item("\x00browse").Padding(10).Children(func() { ui.Text(c, "浏览自定义路径…") })
+					parts.Item("\x00browse").Style(style.Padding(10)).Children(func() { ui.Text("浏览自定义路径…") })
+				})
 			})
 		})
 	})
-	parts.Trigger.Changed() // Apply option input before inspecting the draft value.
-	if value == "\x00browse" {
-		e.pick("tool")
-	} else if value != e.value("tool") {
-		e.set("tool", value)
-	}
+	ui.Watch(e.fieldSignal("tool").Get, func(value, _ string) { selected.Set(value) })
 }
-func (e *launchEditor) renderEnvironment(c *ui.Context) {
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "环境变量 · 每行一项，值无需加引号")
-		remove := -1
-		for i := range e.environment {
-			r := &e.environment[i]
-			ui.Row(c).Key(fmt.Sprintf("env-%d", i)).Gap(8).Children(func() {
-				ui.TextInput(c, &r.name).Width(230).Label("变量名")
-				ui.TextInput(c, &r.value).Grow(1).MinWidth(0).Label("值")
-				if ui.Button(c, "删除").Clicked() {
-					remove = i
-				}
-			})
-		}
-		if remove >= 0 {
-			e.environment = append(e.environment[:remove], e.environment[remove+1:]...)
-		}
-		if ui.Button(c, "＋ 添加环境变量").Clicked() {
+
+func (e *launchEditor) renderEnvironment() {
+	if e.environmentRevision == nil {
+		e.environmentRevision = ui.NewSignal(0)
+	}
+	ui.Column().Style(style.Gap(8)).Children(func() {
+		ui.Text("环境变量 · 每行一项，值无需加引号")
+		ui.DynamicOn(e.environmentRevision.Get, func(int) {
+			for i := range e.environment {
+				name := ui.NewSignal(e.environment[i].name)
+				value := ui.NewSignal(e.environment[i].value)
+				ui.Row().Key(fmt.Sprintf("env-%d", i)).Style(style.Gap(8)).Children(func() {
+					ui.TextInput(name).Style(style.Width(230)).Label("变量名").OnChange(func() { e.environment[i].name = name.Peek() })
+					ui.TextInput(value).Style(style.Grow(1), style.MinWidth(0)).Label("值").OnChange(func() { e.environment[i].value = value.Peek() })
+					ui.Button("删除").OnClick(func() {
+						e.environment = append(e.environment[:i], e.environment[i+1:]...)
+						e.environmentRevision.Set(e.environmentRevision.Peek() + 1)
+					})
+				})
+			}
+		})
+		ui.Button("＋ 添加环境变量").OnClick(func() {
 			e.environment = append(e.environment, launchEnvRow{})
-		}
+			e.environmentRevision.Set(e.environmentRevision.Peek() + 1)
+		})
 	})
 }
 
-func (e *launchEditor) renderLutris(c *ui.Context) {
-	ui.Column(c).Gap(8).Padding(12).Radius(18).Border(1, c.Theme().Border).Children(func() {
-		ui.Text(c, "从 Lutris 导入 · 选择配置立即预览，不修改原配置")
-		selected := e.lutrisSelected
-		label := fmt.Sprintf("选择 Lutris 配置（%d 项）", len(e.lutris))
-		for _, entry := range e.lutris {
-			if entry.Path == selected {
-				label = entry.Name
+func (e *launchEditor) renderLutris() {
+	ui.Column().Style(style.Gap(8), style.Padding(12), style.Radius(18), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+		ui.Text("从 Lutris 导入 · 选择配置立即预览，不修改原配置")
+		selected := ui.NewSignal(e.lutrisSelected)
+		label := func() string {
+			value := selected.Get()
+			for _, entry := range e.lutris {
+				if entry.Path == value {
+					return entry.Name
+				}
 			}
+			return fmt.Sprintf("选择 Lutris 配置（%d 项）", len(e.lutris))
 		}
-		parts := ui.SelectBase(c, &selected)
-		parts.Trigger.FillWidth().Padding(10, 14).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(14).Label("Lutris 配置").Children(func() { ui.Text(c, label+"  ▾") })
+		parts := ui.SelectBase(selected)
+		parts.Trigger.Label("Lutris 配置").Style(style.Width(style.Fill), style.Padding(10, 14), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(14)).OnChange(func() {
+			value := selected.Peek()
+			if value == e.lutrisSelected {
+				return
+			}
+			e.lutrisSelected = value
+			for _, entry := range e.lutris {
+				if entry.Path == value {
+					if entry.Error != nil {
+						e.setMessage(*entry.Error)
+					} else {
+						e.importLutris(value, entry.Name)
+					}
+					break
+				}
+			}
+		}).Children(func() { ui.Text(func() string { return label() + "  ▾" }) })
 		parts.Popup(func(panel ui.Element) {
-			panel.Padding(8).Radius(18).Background(c.Theme().Surface).Border(1, c.Theme().Border).MaxHeight(280).Children(func() {
-				desktopScroll(c, nil).MaxHeight(260).Children(func() {
+			panel.Style(style.Padding(8), style.Radius(18), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.MaxHeight(280)).Children(func() {
+				ui.ScrollView().Style(style.MaxHeight(260)).Children(func() {
 					if len(e.lutris) == 0 {
-						ui.Text(c, "未发现配置，请刷新或手动选择文件")
+						ui.Text("未发现配置，请刷新或手动选择文件")
 					}
 					for _, entry := range e.lutris {
 						parts.Item(entry.Path).Children(func() {
@@ -1083,56 +1288,46 @@ func (e *launchEditor) renderLutris(c *ui.Context) {
 							if entry.Error != nil {
 								name += " · 不可导入"
 							}
-							ui.Text(c, name)
-							ui.Text(c, entry.Path).FontSize(11)
+							ui.Text(name)
+							ui.Text(entry.Path).Style(style.FontSize(11))
 						})
 					}
 				})
 			})
 		})
-		parts.Trigger.Changed()
-		if selected != e.lutrisSelected {
-			e.lutrisSelected = selected
+		ui.DynamicOn(selected.Get, func(value string) {
 			for _, entry := range e.lutris {
-				if entry.Path == selected {
+				if entry.Path == value {
+					ui.Text("兼容工具：" + entry.Tool + "\nPrefix：" + entry.Prefix + "\n入口：" + entry.Executable).Style(style.FontSize(12))
 					if entry.Error != nil {
-						e.message = *entry.Error
-					} else {
-						e.importLutris(selected, entry.Name)
+						ui.Text(*entry.Error)
 					}
-					break
 				}
 			}
-		}
-		for _, entry := range e.lutris {
-			if entry.Path == e.lutrisSelected {
-				ui.Text(c, "兼容工具："+entry.Tool+"\nPrefix："+entry.Prefix+"\n入口："+entry.Executable).FontSize(12)
-				if entry.Error != nil {
-					ui.Text(c, *entry.Error)
-				}
-			}
-		}
-		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c, "刷新列表").Disabled(e.scanning).Clicked() {
+		})
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Button("刷新列表").Disabled(e.scanningSignal.Get).OnClick(func() {
 				e.scan()
-			}
-			if ui.Button(c, "手动选择 YAML 文件…").Clicked() {
+			})
+			ui.Button("手动选择 YAML 文件…").OnClick(func() {
 				go func() {
 					paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: e.win, Title: "选择 Lutris 游戏 YAML 配置", Filters: []mygo.FileFilter{{Name: "YAML", Extensions: []string{"yml", "yaml"}}}})
 					e.app.Update(func() {
 						if err != nil {
-							e.message = err.Error()
+							e.setMessage(err.Error())
 						} else if len(paths) > 0 {
 							e.lutrisSelected = paths[0]
+							selected.Set(paths[0])
 							e.importLutris(paths[0], "")
 						}
 						e.win.Invalidate()
 					})
 				}()
-			}
-			if ui.Button(c, "收起").Clicked() {
+			})
+			ui.Button("收起").OnClick(func() {
 				e.lutrisOpen = false
-			}
+				e.lutrisOpenSignal.Set(false)
+			})
 		})
 	})
 }
@@ -1140,15 +1335,15 @@ func (e *launchEditor) importLutris(path, name string) {
 	if e.pending {
 		return
 	}
-	e.pending = true
-	e.message = "正在读取导入预览…"
+	e.setPending(true)
+	e.setMessage("正在读取导入预览…")
 	game := e.game
 	go func() {
 		preview, err := launch.ImportLutris(path, game)
 		e.app.Update(func() {
-			e.pending = false
+			e.setPending(false)
 			if err != nil {
-				e.message = err.Error()
+				e.setMessage(err.Error())
 			} else {
 				e.applyImport(preview, name)
 			}
@@ -1163,14 +1358,15 @@ func (e *launchEditor) applyImport(preview launch.ImportPreview, name string) {
 	}
 	e.load(preview.Profile)
 	e.advanced = true
+	e.advancedSignal.Set(true)
 	list := func(items []string) string {
 		if len(items) == 0 {
 			return "无"
 		}
 		return strings.Join(items, "；")
 	}
-	e.warnings = "导入预览（尚未保存）\n已识别：" + list(preview.Recognized) + "\n需补选：" + list(preview.Missing) + "\n暂不支持：" + list(preview.Unsupported)
-	e.message = "请核对所有字段后保存；原 Lutris 配置不会被修改。"
+	e.setWarnings("导入预览（尚未保存）\n已识别：" + list(preview.Recognized) + "\n需补选：" + list(preview.Missing) + "\n暂不支持：" + list(preview.Unsupported))
+	e.setMessage("请核对所有字段后保存；原 Lutris 配置不会被修改。")
 }
 
 type launchShortcutDialog struct {
@@ -1184,6 +1380,8 @@ type launchShortcutDialog struct {
 	locations                     launch.Locations
 	executable, filename, message string
 	name, keywords                string
+	filenameSignal, messageSignal *ui.Signal[string]
+	pendingSignal                 *ui.Signal[bool]
 }
 
 func (e *launchEditor) openShortcuts() {
@@ -1192,7 +1390,7 @@ func (e *launchEditor) openShortcuts() {
 	}
 	s := launchUIs[e.app]
 	if s == nil || len(s.profiles[e.game]) == 0 {
-		e.message = "请先保存一个启动方案，再创建快捷方式"
+		e.setMessage("请先保存一个启动方案，再创建快捷方式")
 		return
 	}
 	e.app.openLaunchShortcuts(e.game)
@@ -1226,8 +1424,7 @@ func (a *App) openLaunchShortcuts(code string) {
 				s.message[code] = err.Error()
 				return
 			}
-			d := &launchShortcutDialog{app: a, game: code, profiles: append([]launch.Profile(nil), s.profiles[code]...), menu: true, locations: locations, executable: executable}
-			d.keywords = strings.Join(launch.DefaultShortcutKeywords(code), ", ")
+			d := &launchShortcutDialog{app: a, game: code, profiles: append([]launch.Profile(nil), s.profiles[code]...), menu: true, locations: locations, executable: executable, keywords: strings.Join(launch.DefaultShortcutKeywords(code), ", ")}
 			d.win = mygo.NewWindow(mygo.WindowOptions{Title: "创建游戏快捷方式", Width: 660, Height: 640, Content: ui.View(d.view)})
 			s.shortcuts[code] = d
 			d.win.OnClosed(func() {
@@ -1251,6 +1448,17 @@ func (d *launchShortcutDialog) spec() launch.Shortcut {
 	}
 	return launch.Shortcut{Game: d.game, Profile: profile, Data: d.app.Root, Executable: d.executable, DisplayName: d.name, Keywords: strings.FieldsFunc(d.keywords, func(r rune) bool { return r == ',' || r == '，' || r == ';' || r == '；' || r == '\n' || r == '\r' })}
 }
+func (d *launchShortcutDialog) syncDisplay() {
+	if d.filenameSignal != nil {
+		d.filenameSignal.Set(d.filename)
+	}
+	if d.messageSignal != nil {
+		d.messageSignal.Set(d.message)
+	}
+	if d.pendingSignal != nil {
+		d.pendingSignal.Set(d.pending)
+	}
+}
 func (d *launchShortcutDialog) preview() {
 	d.previewRevision++
 	revision := d.previewRevision
@@ -1266,7 +1474,7 @@ func (d *launchShortcutDialog) preview() {
 			} else {
 				d.filename = name
 			}
-			d.win.Invalidate()
+			d.syncDisplay()
 		})
 	}()
 }
@@ -1276,9 +1484,11 @@ func (d *launchShortcutDialog) create() {
 	}
 	if !d.menu && !d.desktop {
 		d.message = "请至少选择一个快捷方式位置"
+		d.syncDisplay()
 		return
 	}
 	d.pending = true
+	d.syncDisplay()
 	spec := d.spec()
 	loc := d.locations
 	menu, desktop := d.menu, d.desktop
@@ -1340,51 +1550,60 @@ func (d *launchShortcutDialog) create() {
 			} else {
 				d.message = message
 			}
-			d.win.Invalidate()
+			d.syncDisplay()
 		})
 	}()
 }
-func (d *launchShortcutDialog) view(c *ui.Context) {
+func (d *launchShortcutDialog) view() {
 	s := launchUIs[d.app]
 	if s == nil {
 		return
 	}
-	d.app.colors(c)
-	ui.Column(c).Fill().Background(c.Theme().Background).Padding(24).Children(func() {
-		desktopScroll(c, nil).Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(14).Disabled(d.pending).Children(func() {
-				ui.Text(c, "创建游戏快捷方式").FontSize(24)
-				ui.Text(c, "仅使用已保存方案；点击快捷方式直接启动，不打开管理器或托盘。").FontSize(12)
-				old := d.selected
-				launchProfileSelect(c, &d.selected, d.profiles, true)
-				if old != d.selected {
-					d.preview()
-				}
-				ui.Text(c, "快捷方式名称").FontSize(12).TextColor(c.Theme().TextMuted)
-				ui.TextInput(c, &d.name).Label("快捷方式名称").Placeholder(d.spec().Name()).FillWidth().Radius(10)
-				ui.Text(c, "留空使用游戏名；可改成“ys”或你习惯的名称。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-				ui.Text(c, "搜索关键词").FontSize(12).TextColor(c.Theme().TextMuted)
-				ui.TextInput(c, &d.keywords).Label("搜索关键词").Placeholder("例如：ys, 原神, genshin").FillWidth().Radius(10)
-				ui.Text(c, "多个关键词用逗号分隔；自动保留游戏名和常用缩写。支持关键词索引的应用菜单可按 ys 搜到原神。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
-				ui.Checkbox(c, &d.menu, "应用菜单")
-				ui.Text(c, filepath.Join(d.locations.Applications, d.filename)).FontSize(12)
+	d.app.colors()
+	name := ui.NewSignal(d.name)
+	keywords := ui.NewSignal(d.keywords)
+	menu := ui.NewSignal(d.menu)
+	desktop := ui.NewSignal(d.desktop)
+	d.filenameSignal = ui.NewSignal(d.filename)
+	d.messageSignal = ui.NewSignal(d.message)
+	d.pendingSignal = ui.NewSignal(d.pending)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background), style.Padding(24)).Children(func() {
+		desktopScroll(nil).Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(14)).Disabled(d.pendingSignal.Get).Children(func() {
+				ui.Text("创建游戏快捷方式").Style(style.FontSize(24))
+				ui.Text("仅使用已保存方案；点击快捷方式直接启动，不打开管理器或托盘。").Style(style.FontSize(12))
+				launchProfileSelect(d.selected, d.profiles, true, func(selected string) {
+					if d.selected != selected {
+						d.selected = selected
+						d.preview()
+					}
+				})
+				ui.Text("快捷方式名称").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.TextInput(name).Placeholder(d.spec().Name()).Label("快捷方式名称").Style(style.Width(style.Fill), style.Radius(10)).OnChange(func() { d.name = name.Peek(); d.preview() })
+				ui.Text("留空使用游戏名；自定义名称也会保留游戏正式名，桌面可按游戏名搜索。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.Text("桌面搜索按名称匹配，游戏正式名会自动保留；关键词只作旧菜单别名兼容。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.TextInput(keywords).Placeholder("可选别名：ys, genshin").Label("兼容关键词").Style(style.Width(style.Fill), style.Radius(10)).OnChange(func() { d.keywords = keywords.Peek(); d.preview() })
+				ui.Checkbox(menu, "应用菜单").OnChange(func() { d.menu = menu.Peek() })
+				ui.Text(func() string { return filepath.Join(d.locations.Applications, d.filenameSignal.Get()) }).Style(style.FontSize(12))
 				if d.locations.Desktop != "" {
-					ui.Checkbox(c, &d.desktop, "同时添加到桌面")
-					ui.Text(c, filepath.Join(d.locations.Desktop, d.filename)).FontSize(12)
+					ui.Checkbox(desktop, "同时添加到桌面").OnChange(func() { d.desktop = desktop.Peek() })
+					ui.Text(func() string { return filepath.Join(d.locations.Desktop, d.filenameSignal.Get()) }).Style(style.FontSize(12))
 				} else {
-					ui.Text(c, "桌面选项不可用：未配置桌面目录或目录不存在。").FontSize(12)
+					ui.Text("桌面选项不可用：未配置桌面目录或目录不存在。").Style(style.FontSize(12))
 				}
-				ui.Text(c, "启动成功提交或失败时发送通知。部分桌面需右键选择“允许启动”。移动程序后请重新创建快捷方式。").FontSize(12)
-				if d.message != "" {
-					ui.Text(c, d.message).Selectable()
-				}
-				ui.Row(c).Gap(8).Children(func() {
-					if ui.PrimaryButton(c, "创建／更新快捷方式").Clicked() {
+				ui.Text("启动成功提交或失败时发送通知。部分桌面需右键选择“允许启动”。移动程序后请重新创建快捷方式。").Style(style.FontSize(12))
+				ui.Dynamic(func() {
+					if message := d.messageSignal.Get(); message != "" {
+						ui.Text(message).Selectable()
+					}
+				})
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.PrimaryButton("创建／更新快捷方式").OnClick(func() {
 						d.create()
-					}
-					if ui.Button(c, "关闭").Clicked() {
+					})
+					ui.Button("关闭").OnClick(func() {
 						d.win.Close()
-					}
+					})
 				})
 			})
 		})

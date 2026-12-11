@@ -122,7 +122,7 @@ func (m *Manager) StartWithNotifications(code, profileID string, notify bool) (*
 	id := newID()
 	dir := filepath.Join(m.sessionRoot(), id)
 	unit := func(part string) string { return "hoyo-center-" + id + "-" + part + ".service" }
-	s := &Session{ID: id, Game: code, ProfileName: p.Name, State: Starting, Message: "正在启动后台会话", ControlUnit: unit("control"), GameUnit: unit("game"), PreUnit: unit("pre"), PostUnit: unit("post"), Created: now(), NotifyLaunch: notify}
+	s := &Session{ID: id, Game: code, ProfileName: p.Name, State: Starting, Message: "正在启动后台会话", ControlUnit: unit("control"), GameUnit: unit("game"), PreUnit: unit("pre"), PostUnit: unit("post"), Created: now(), NotifyLaunch: notify, Warnings: snap.Warnings}
 	if e = privateJSON(filepath.Join(dir, "snapshot.json"), snap); e != nil {
 		return nil, e
 	}

@@ -89,15 +89,19 @@ type Shortcut struct {
 }
 
 func (s Shortcut) Name() string {
-	if name := strings.TrimSpace(s.DisplayName); name != "" {
-		return name
-	}
-	name := s.Game
+	gameName := s.Game
 	if g, ok := games[s.Game]; ok {
-		name = g[0]
+		gameName = g[0]
 	}
-	if s.Profile != nil {
-		name += " — " + s.Profile.Name
+	name := strings.TrimSpace(s.DisplayName)
+	if name == "" {
+		name = gameName
+		if s.Profile != nil {
+			name += " — " + s.Profile.Name
+		}
+	}
+	if !strings.Contains(strings.ToLower(name), strings.ToLower(gameName)) {
+		name += " — " + gameName
 	}
 	return name
 }
@@ -141,6 +145,7 @@ func (s Shortcut) keywords() (string, error) {
 	}
 	return strings.Join(out, ";") + ";", nil
 }
+
 func (s Shortcut) identity() (string, error) {
 	if e := validGame(s.Game); e != nil {
 		return "", e
@@ -178,10 +183,7 @@ func (s Shortcut) Contents(icon string) (string, error) {
 	if strings.ContainsAny(s.Name(), "\n\r\x00") {
 		return "", fmt.Errorf("快捷方式名称不能包含换行或空字符")
 	}
-	keywords, e := s.keywords()
-	if e != nil {
-		return "", e
-	}
+
 	exe, e := canonical(s.Executable)
 	if e != nil {
 		return "", e
@@ -190,6 +192,10 @@ func (s Shortcut) Contents(icon string) (string, error) {
 		return "", fmt.Errorf("程序路径同时含 %% 和 =，桌面启动器无法可靠执行")
 	}
 	data, e := canonical(s.Data)
+	if e != nil {
+		return "", e
+	}
+	keywords, e := s.keywords()
 	if e != nil {
 		return "", e
 	}

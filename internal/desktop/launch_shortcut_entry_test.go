@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/launch"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,9 @@ func TestLaunchShortcutDetailEntry(t *testing.T) {
 			p.Name = "默认启动方案"
 			s.profiles["hk4e"] = []launch.Profile{p}
 			s.defaults["hk4e"] = p.ID
-			tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Padding(20).Children(func() { a.renderLaunch(c, "hk4e") }) }, width, 250)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() { a.renderLaunch("hk4e") })
+			}, float32(width), 250)
 			tt.Frame()
 			tt.Frame()
 			if !tt.HasText("创建快捷方式") {
@@ -46,14 +49,14 @@ func TestLaunchShortcutEntryPreview(t *testing.T) {
 			p.Name = "演示启动方案"
 			s.profiles["hk4e"] = []launch.Profile{p}
 			s.defaults["hk4e"] = p.ID
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.colors(c)
-				ui.Column(c).Fill().Padding(20).Gap(16).Background(c.Theme().Background).Children(func() {
-					ui.Text(c, "界面预览 · 演示启动方案 · 未启动游戏").FontSize(11)
-					ui.Text(c, "原神").FontSize(25).Bold()
-					a.renderLaunch(c, "hk4e")
+			tt := ui.NewTester(func() {
+				a.colors()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(16), style.Background(style.Palette.Background)).Children(func() {
+					ui.Text("界面预览 · 演示启动方案 · 未启动游戏").Style(style.FontSize(11))
+					ui.Text("原神").Style(style.FontSize(25), style.FontWeight(style.Bold))
+					a.renderLaunch("hk4e")
 				})
-			}, width, 270)
+			}, float32(width), 270)
 			tt.Frame()
 			tt.Frame()
 			f, e := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%d.png", mode, width)))

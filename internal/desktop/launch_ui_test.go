@@ -11,6 +11,7 @@ import (
 
 	"github.com/busyoGG/hoyo-center/internal/launch"
 	"github.com/busyoGG/hoyo-center/internal/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -163,7 +164,9 @@ func TestLaunchLogTailPreservesUTF8AndHeader(t *testing.T) {
 func TestLaunchNativeRowAndStopConfirmation(t *testing.T) {
 	a, s := launchFixture(t)
 	s.sessions["hk4e"] = &launch.Session{State: launch.Running, Message: "运行中"}
-	tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { a.renderLaunch(c, "hk4e") }) }, 820, 420)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.renderLaunch("hk4e") })
+	}, 820, 420)
 	if !tt.HasText("强制停止") {
 		t.Fatal(tt.Texts())
 	}
@@ -186,8 +189,10 @@ func TestLaunchProfileSelectUsesIDs(t *testing.T) {
 	p1.Name = "方案一"
 	p2.Name = "方案二"
 	selected := p1.ID
-	tt := ui.NewTester(func(c *ui.Context) { launchProfileSelect(c, &selected, []launch.Profile{p1, p2}, false) }, 420, 320)
-	if err := tt.Click("方案一  ▾"); err != nil {
+	tt := ui.NewTester(func() {
+		launchProfileSelect(selected, []launch.Profile{p1, p2}, false, func(value string) { selected = value })
+	}, 420, 320)
+	if err := tt.Click("启动方案"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("方案二"); err != nil {
@@ -204,7 +209,7 @@ func TestPlaytimeInlineCalendarAndSessions(t *testing.T) {
 	p := s.calendar("hk4e")
 	p.summary = launch.Summary{TotalMS: 5400000, Days: map[string]int64{day: 5400000}, Records: []launch.Record{{ID: "test", Profile: "测试方案", Status: "forced", Partial: true, Start: today.UnixMilli(), End: today.Add(time.Hour).UnixMilli(), DurationMS: 5400000, Segments: []launch.Segment{{Day: day, DurationMS: 5400000}}}}}
 	a.openPlaytime("hk4e")
-	tt := ui.NewTester(func(c *ui.Context) { a.renderPlaytime(c, "hk4e") }, 840, 900)
+	tt := ui.NewTester(func() { a.renderPlaytime("hk4e") }, 840, 900)
 	if !tt.HasText("原神 · 游玩记录") || (!tt.HasText("测试方案") || !tt.HasText("强制停止") || !tt.HasText("仅统计受管时段 · 记录不完整")) {
 		t.Fatal(tt.Texts())
 	}
@@ -265,7 +270,7 @@ func TestLaunchNativeEditorTypedPrefixAndEnvironment(t *testing.T) {
 	e.advanced = true
 	e.environment = []launchEnvRow{{"EXAMPLE", "old"}}
 	s.profiles["hk4e"] = []launch.Profile{p}
-	tt := ui.NewTester(func(c *ui.Context) { e.view(c) }, 850, 2200)
+	tt := ui.NewTester(func() { e.view() }, 850, 2200)
 	if !tt.HasText("Prefix 路径（可填写尚不存在的新路径）") || !tt.HasText("环境变量 · 每行一项，值无需加引号") || !tt.HasText("等待启动前脚本结束后再启动游戏") {
 		t.Fatal(tt.Texts())
 	}
@@ -274,7 +279,7 @@ func TestLaunchNativeEditorTypedPrefixAndEnvironment(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Prefix label")
 	}
-	tt.ClickAt(label.X+120, label.Y+label.H+20)
+	tt.ClickAt(ui.Point{X: label.X + 120, Y: label.Y + label.H + 20})
 	tt.Type(path)
 	if e.value("prefix") != path {
 		t.Fatalf("typed Prefix lost: %q", e.value("prefix"))

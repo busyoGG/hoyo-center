@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/busyoGG/hoyo-center/internal/launch"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
@@ -31,8 +32,8 @@ func TestLaunchShortcutNameDialogPreview(t *testing.T) {
 		if d.spec().Name() != "原神" {
 			t.Fatal("custom name not propagated")
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { d.view(c) })
+		tt := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() { d.view() })
 		}, 660, 720)
 		tt.Frame()
 		tt.Frame()
