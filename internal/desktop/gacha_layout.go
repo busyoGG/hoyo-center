@@ -3,87 +3,86 @@ package desktop
 import (
 	"fmt"
 	"github.com/busyoGG/hoyo-center/internal/account"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Shared visual language; game-specific statistics remain with each adapter.
-func gachaOverview(c *ui.Context, totalLabel, total, higherLabel, higher, source string) {
-	ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
-		gachaOverviewMetric(c, totalLabel, total, source, gachaAccent(c))
-		gachaOverviewMetric(c, higherLabel, higher, "高稀有度记录", gachaGold(c))
+func gachaOverview(totalLabel, total, higherLabel, higher, source string) {
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
+		gachaOverviewMetric(totalLabel, total, source, gachaAccent())
+		gachaOverviewMetric(higherLabel, higher, "高稀有度记录", gachaGold())
 	})
 }
-func gachaGold(c *ui.Context) ui.Color {
-	if c.Theme().Dark {
-		return ui.Hex("#E6BC79")
-	}
-	return ui.Hex("#98631D")
+func gachaGold() s.Color {
+	return s.LightDark(s.Hex("#98631D"), s.Hex("#E6BC79"))
 }
-func gachaOverviewMetric(c *ui.Context, label, value, hint string, tone ui.Color) {
-	ui.Column(c).Grow(1).Basis(0).MinWidth(160).Gap(8).Padding(16, 18).Radius(20).Background(c.Theme().Surface).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			featureIcon(c, featureKind(label), 18, tone)
-			ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
+func gachaOverviewMetric(label, value, hint string, tone s.Color) {
+	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(160), s.Gap(8), s.Padding(16, 18), s.Radius(20), s.Background(s.Palette.Surface)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			featureIcon(featureKind(label), 18, tone)
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Text(c, value).FontSize(30).Bold().TextColor(tone)
-		ui.Text(c, hint).FontSize(10).TextColor(c.Theme().TextMuted)
+		ui.Text(value).Style(s.FontSize(30), s.FontWeight(s.Bold), s.TextColor(tone))
+		ui.Text(hint).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 	})
 }
-func gachaPanel(c *ui.Context, children func()) {
-	ui.Column(c).FillWidth().Gap(16).Padding(20).Radius(24).Background(c.Theme().Surface).Children(children)
+func gachaPanel(children func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(20), s.Radius(24), s.Background(s.Palette.Surface)).Children(children)
 }
-func gachaPanelTitle(c *ui.Context, title, subtitle, badge string) {
-	ui.Row(c).FillWidth().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-		featureBadge(c, title, 34)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(18).Bold()
-			ui.Text(c, subtitle).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+func gachaPanelTitle(title, subtitle, badge string) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		featureBadge(title, 34)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Bold))
+			ui.Text(subtitle).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		})
-		gachaBadge(c, badge, gachaGold(c))
+		gachaBadge(badge, gachaGold())
 	})
 }
-func gachaPoolTabs(c *ui.Context, selected *string, keys, labels []string) {
-	ui.Row(c).FillWidth().Gap(8).Wrap().Children(func() {
+func gachaPoolTabs(g *accountGameUI, keys, labels []string) {
+	selected := g.poolSelection()
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
 		for i, key := range keys {
-			if ui.Button(c, labels[i]).Padding(9, 14).Radius(14).Selected(*selected == key).Clicked() {
-				*selected = key
-			}
+			ui.Button(labels[i]).Style(s.Padding(9, 14), s.Radius(14)).Selected(func() bool { return selected.Get() == key }).OnClick(func() {
+				g.setPool(key)
+			})
 		}
 	})
 }
-func gachaCountLegend(c *ui.Context, label string) {
-	ui.Row(c).Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
+func gachaCountLegend(label string) {
+	ui.Row().Style(s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		for _, v := range []struct {
 			n     int
 			label string
 		}{{1, "1–39"}, {40, "40–64"}, {65, "65–79"}, {80, "80+"}} {
-			gachaBadge(c, v.label, gachaTone(v.n, c.Theme().Dark))
+			gachaBadge(v.label, gachaTone(v.n, false))
 		}
 	})
 }
-func gachaEmpty(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(13).TextColor(c.Theme().TextMuted).Padding(12, 0).Wrap()
+func gachaEmpty(text string) {
+	ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(12, 0))
 }
 
 // Progress is separate from completed high-rarity history in every game.
-func gachaCurrentProgress(c *ui.Context, counts []string, source string) {
-	ui.Column(c).FillWidth().Gap(9).Children(func() {
-		ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "当前进度").FontSize(15).Bold()
-			ui.Text(c, source).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+func gachaCurrentProgress(counts []string, source string) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("当前进度").Style(s.FontSize(15), s.FontWeight(s.Bold))
+			ui.Text(source).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		})
 		if len(counts) == 0 {
-			gachaEmpty(c, "暂无当前进度")
+			gachaEmpty("暂无当前进度")
 			return
 		}
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 			for i, count := range counts {
 				label := "当前记录进度"
 				if len(counts) > 1 {
 					label = fmt.Sprintf("进度 %d", i+1)
 				}
-				gachaBadge(c, label+" "+count+" 抽", gachaAccent(c))
+				gachaBadge(label+" "+count+" 抽", gachaAccent())
 			}
 		})
 	})

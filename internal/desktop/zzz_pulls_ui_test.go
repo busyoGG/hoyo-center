@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,9 +25,9 @@ func TestZZZOfficialDefaultAndSecondaryPulls(t *testing.T) {
 		{"id": "3", "rank_type": "4", "name": "演示S级角色", "item_id": "3", "gacha_type": "2", "time": "2026-12-01 12:02:00"},
 	}}}}
 	a.openAccount("nap")
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.colors(c)
-		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { a.renderAccountPage(c, "nap") })
+	tt := ui.NewTester(func() {
+		a.colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() { a.renderAccountPage("nap") })
 	}, 1100, 1000)
 	if !tt.HasText("同步抽卡记录") || !tt.HasText("逐抽记录 ›") {
 		t.Fatal("default is not official statistics")
@@ -72,9 +73,9 @@ func TestZZZOfficialDefaultAndSecondaryPulls(t *testing.T) {
 		}
 		for _, mode := range []string{"light", "dark"} {
 			a.theme.Mode = mode
-			preview := ui.NewTester(func(c *ui.Context) {
-				a.colors(c)
-				ui.Column(c).Fill().Background(c.Theme().Background).Children(func() { a.renderAccountPage(c, "nap") })
+			preview := ui.NewTester(func() {
+				a.colors()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() { a.renderAccountPage("nap") })
 			}, 1100, 1000)
 			f, e := os.Create(path + "-" + mode + ".png")
 			if e != nil {

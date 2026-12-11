@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -62,14 +63,14 @@ func TestStarSummaryPreview(t *testing.T) {
 		if mode == "narrow" {
 			width = 480
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.colors(c)
-			ui.Column(c).Fill().Padding(26).Gap(16).Background(c.Theme().Background).Children(func() {
-				ui.Text(c, "星穹铁道 · 跃迁统计").FontSize(25).Bold()
-				ui.Text(c, "演示数据 · 非真实账号读数").FontSize(12)
-				renderStarSummary(c, starSummaryDemo())
+		tt := ui.NewTester(func() {
+			a.colors()
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(26), style.Gap(16), style.Background(style.Palette.Background)).Children(func() {
+				ui.Text("星穹铁道 · 跃迁统计").Style(style.FontSize(25), style.FontWeight(style.Bold))
+				ui.Text("演示数据 · 非真实账号读数").Style(style.FontSize(12))
+				renderStarSummary(starSummaryDemo())
 			})
-		}, width, 320)
+		}, float32(width), 320)
 		if !tt.HasText("386") || !tt.HasText("7") {
 			t.Fatal("summary not visible")
 		}

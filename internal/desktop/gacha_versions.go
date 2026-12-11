@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,7 +17,7 @@ type gachaVersionGroup struct {
 }
 
 // A heading is tied to the rows actually in that group, never to adjacent UI.
-func gachaVersionHeading(c *ui.Context, game, version string) {
+func gachaVersionHeading(game, version string) {
 	label := version + " 版本"
 	if name := account.GachaVersionName(game, version); name != "" {
 		label += " · " + name
@@ -24,8 +25,8 @@ func gachaVersionHeading(c *ui.Context, game, version string) {
 	if version == "" {
 		label = "版本未确认"
 	}
-	ui.Row(c).FillWidth().Gap(9).MarginTop(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(17).Bold().Wrap()
+	ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Margin(8, 0, 0, 0), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.FontSize(17), s.FontWeight(s.Bold))
 	})
 }
 func gachaVersionGroups(rows, cards []account.Object, versionOf func(account.Object) string) []gachaVersionGroup {

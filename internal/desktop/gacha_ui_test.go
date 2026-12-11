@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,9 +20,9 @@ func TestGachaRecordBarAndUP(t *testing.T) {
 		n  int
 		up bool
 	}{{12, true}, {52, false}, {72, true}, {84, false}} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Children(func() {
-				a.gachaRecord(c, account.Object{"item_id": "123", "count": tc.n, "is_up": tc.up}, account.Object{"name": "角色名称"}, "count", 90, "hk4e")
+		tt := ui.NewTester(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				a.gachaRecord(account.Object{"item_id": "123", "count": tc.n, "is_up": tc.up}, account.Object{"name": "角色名称"}, "count", 90, "hk4e")
 			})
 		}, 640, 120)
 		text := strings.Join(tt.Texts(), " ")

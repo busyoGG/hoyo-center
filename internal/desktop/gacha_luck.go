@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,26 +57,21 @@ var gachaLuckTitles = []string{"天选欧皇", "欧气满满", "欧非均衡", "
 var gachaLuckGrades = []string{"S+", "S", "A", "B", "C"}
 var gachaLuckHints = []string{"金色时刻，来得比想象更早。", "这份手气，值得收藏。", "有惊喜，也有耐心的等待。", "这份记录，耐心比惊喜多一些。", "每一次闪耀，都等了好久。"}
 
-func gachaLuckTone(i int, dark bool) ui.Color {
-	light := []string{"#99600F", "#197E6D", "#346FAD", "#7C55AC", "#B15335"}
-	night := []string{"#F1C778", "#79DEC4", "#89B8F0", "#C0A1EC", "#F1A187"}
+func gachaLuckTone(i int, _ bool) style.Color {
+	light := []string{"#99600F", "#197E6D", "#346FAD", "#7C55AC", "#B15335", "#596D82"}
+	night := []string{"#F1C778", "#79DEC4", "#89B8F0", "#C0A1EC", "#F1A187", "#9BACBF"}
 	if i < 0 {
-		if dark {
-			return ui.Hex("#9BACBF")
-		}
-		return ui.Hex("#596D82")
+		i = len(light) - 1
 	}
-	if dark {
-		return ui.Hex(night[i])
-	}
-	return ui.Hex(light[i])
+	return style.LightDark(style.Hex(light[i]), style.Hex(night[i]))
 }
-func renderGachaLuck(c *ui.Context, s gachaLuck, rarity string) {
+func renderGachaLuck(s gachaLuck, rarity string) {
+	c := ui.Current()
 	tier := s.tier()
 	if s.pity == 0 {
-		ui.Column(c).FillWidth().Gap(7).Padding(16, 18).Radius(20).Background(c.Theme().Surface).Children(func() {
-			ui.Text(c, "欧非评定 · 暂不适用").FontSize(14).Bold()
-			ui.Text(c, "新手卡池规则与常规卡池不同，暂不套用常规欧非分档。").FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Column().Style(style.Width(style.Fill), style.Gap(7), style.Padding(16, 18), style.Radius(20), style.Background(style.Palette.Surface)).Children(func() {
+			ui.Text("欧非评定 · 暂不适用").Style(style.FontSize(14), style.FontWeight(style.Bold))
+			ui.Text("新手卡池规则与常规卡池不同，暂不套用常规欧非分档。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 		return
 	}
@@ -84,48 +80,50 @@ func renderGachaLuck(c *ui.Context, s gachaLuck, rarity string) {
 	if tier >= 0 {
 		title, grade, hint = gachaLuckTitles[tier], gachaLuckGrades[tier], gachaLuckHints[tier]
 	}
-	ui.Column(c).FillWidth().Gap(12).Padding(16, 18).Radius(20).Background(tone.Alpha(.07)).Border(1, tone.Alpha(.23)).Children(func() {
-		ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "欧非评定").FontSize(14).Bold()
-			ui.Spacer(c)
-			gachaBadge(c, fmt.Sprintf("%d 次有效出货", s.samples), tone)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(12), style.Padding(16, 18), style.Radius(20), style.Background(tone.Alpha(.07)), style.BorderWidth(1), style.BorderColor(tone.Alpha(.23))).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text("欧非评定").Style(style.FontSize(14), style.FontWeight(style.Bold))
+			ui.Spacer()
+			gachaBadge(fmt.Sprintf("%d 次有效出货", s.samples), tone)
 		})
-		ui.Row(c).FillWidth().Wrap().Gap(14).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(60, 60).Shrink(0).Radius(18).Background(tone.Alpha(.14)).Border(1, tone.Alpha(.3)).Center().Children(func() { ui.Text(c, grade).FontSize(27).Bold().TextColor(tone) })
-			ui.Column(c).Grow(1).MinWidth(150).Gap(5).Children(func() {
-				ui.Text(c, title).FontSize(23).Bold().TextColor(tone)
-				ui.Text(c, hint).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(14), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(60), style.Height(60), style.NoShrink(true), style.Radius(18), style.Background(tone.Alpha(.14)), style.BorderWidth(1), style.BorderColor(tone.Alpha(.3)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Text(grade).Style(style.FontSize(27), style.FontWeight(style.Bold), style.TextColor(tone))
+			})
+			ui.Column().Style(style.Grow(1), style.MinWidth(150), style.Gap(5)).Children(func() {
+				ui.Text(title).Style(style.FontSize(23), style.FontWeight(style.Bold), style.TextColor(tone))
+				ui.Text(hint).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			})
 			if s.samples > 0 {
-				ui.Column(c).Gap(4).Children(func() {
-					ui.Text(c, fmt.Sprintf("%.1f 抽", s.average())).FontSize(24).Bold().TextColor(tone)
-					ui.Text(c, "平均出"+rarity+"间隔").FontSize(10).TextColor(c.Theme().TextMuted)
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Textf("%.1f 抽", s.average()).Style(style.FontSize(24), style.FontWeight(style.Bold), style.TextColor(tone))
+					ui.Text("平均出"+rarity+"间隔").Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
 				})
 			}
 		})
-		ui.Row(c).FillWidth().Gap(5).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
 			for i := 0; i < 5; i++ {
 				color := gachaLuckTone(i, c.Theme().Dark)
 				alpha := float32(.14)
 				if i == tier {
 					alpha = .9
 				}
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
-					ui.Box(c).FillWidth().Height(4).Radius(2).Background(color.Alpha(alpha))
-					textColor := c.Theme().TextMuted
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(5)).Children(func() {
+					ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Radius(2), style.Background(color.Alpha(alpha)))
+					textColor := style.Palette.TextMuted
 					if i == tier {
 						textColor = color
 					}
-					ui.Text(c, gachaLuckGrades[i]).FontSize(10).TextColor(textColor)
+					ui.Text(gachaLuckGrades[i]).Style(style.FontSize(10), style.TextColor(textColor))
 				})
 			}
 		})
 		detail := fmt.Sprintf("仅当前卡池 · 平均间隔 / %d 抽保底分档：≤40%% / ≤60%% / ≤75%% / ≤88%% / >88%%。", s.pity)
-		ui.Text(c, detail).FontSize(10).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Text(detail).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
 		note := "娱乐评定，非官方排名，不预测下次结果；不计当前垫抽。"
 		if s.skipped > 0 {
 			note += fmt.Sprintf("已排除 %d 条起始不完整或无效记录。", s.skipped)
 		}
-		ui.Text(c, note).FontSize(10).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Text(note).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
 	})
 }

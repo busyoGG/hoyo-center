@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/busyoGG/hoyo-center/internal/account"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,10 +36,10 @@ func starSummary(snap *account.Snapshot) (total, totalHint, five, fiveHint strin
 	}
 	return
 }
-func renderStarSummary(c *ui.Context, snap *account.Snapshot) {
+func renderStarSummary(snap *account.Snapshot) {
 	total, totalHint, five, fiveHint := starSummary(snap)
-	ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
-		gachaOverviewMetric(c, "累计跃迁", total, totalHint, gachaAccent(c))
-		gachaOverviewMetric(c, "五星数量", five, fiveHint, gachaGold(c))
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
+		gachaOverviewMetric("累计跃迁", total, totalHint, gachaAccent())
+		gachaOverviewMetric("五星数量", five, fiveHint, gachaGold())
 	})
 }

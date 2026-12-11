@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -40,7 +41,7 @@ func TestGachaLuckViewsAndPoolIsolation(t *testing.T) {
 		a := &App{}
 		snap := unifiedGachaFixture(code)
 		g := &accountGameUI{}
-		tt := ui.NewTester(func(c *ui.Context) { unifiedGachaView(a, c, g, snap, code) }, 800, 1600)
+		tt := ui.NewTester(func() { unifiedGachaView(a, g, snap, code) }, 800, 1600)
 		if !tt.HasText("欧非评定") || !tt.HasText("娱乐评定，非官方排名，不预测下次结果；不计当前垫抽。") && code != "hk4e" {
 			t.Fatal(code, tt.Texts())
 		}
@@ -49,21 +50,17 @@ func TestGachaLuckViewsAndPoolIsolation(t *testing.T) {
 				t.Fatal(tt.Texts())
 			}
 		}
-		// Switching to an empty weapon channel cannot retain the character rating.
-		switch code {
-		case "hk4e":
-			g.pool = "302"
-		case "hkrpg":
-			g.pool = "GachaType_EquipmentUp"
-		case "nap":
-			g.pool = "3"
+		// Switching through the visible tabs must not retain another pool's rating.
+		label := map[string]string{"hk4e": "武器祈愿", "hkrpg": "限定光锥", "nap": "常驻频道"}[code]
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
 		}
 		tt.Frame()
 		if tt.HasText("欧气满满") {
 			t.Fatal("rating leaked across pools", code)
 		}
 	}
-	seen := map[ui.Color]bool{}
+	seen := map[style.Color]bool{}
 	for i := 0; i < 5; i++ {
 		tone := gachaLuckTone(i, true)
 		if seen[tone] {
@@ -89,24 +86,25 @@ func TestGachaLuckPreview(t *testing.T) {
 			width = 440
 			a.theme.Mode = "dark"
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.colors(c)
-			ui.Column(c).Fill().Padding(24).Gap(14).Background(c.Theme().Background).Children(func() {
-				ui.Text(c, "欧非评定 · 分档样式预览").FontSize(24).Bold()
-				ui.Text(c, "演示数据 · 非真实账号统计 · 非官方排名").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-				ui.Row(c).FillWidth().Wrap().Gap(14).Children(func() {
+		tt := ui.NewTester(func() {
+			a.colors()
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(14), style.Background(style.Palette.Background)).Children(func() {
+				ui.Text("欧非评定 · 分档样式预览").Style(style.FontSize(24), style.FontWeight(style.Bold))
+				ui.Text("演示数据 · 非真实账号统计 · 非官方排名").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(14)).Children(func() {
 					for _, n := range []int{24, 46, 62, 74, 85, 0} {
-						ui.Column(c).Width(float32((width - 62) / 2)).MinWidth(320).Children(func() {
+						// TODO(mygo 1.0): .Width(float32((width - 62) / 2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Column().Style(style.Width(float32((width-62)/2)), style.MinWidth(320)).Children(func() {
 							s := gachaLuck{samples: 8, total: n * 8, pity: 90}
 							if n == 0 {
 								s.samples = 0
 							}
-							renderGachaLuck(c, s, "五星")
+							renderGachaLuck(s, "五星")
 						})
 					}
 				})
 			})
-		}, width, map[bool]int{true: 2100, false: 1120}[mode == "narrow"])
+		}, float32(width), float32(map[bool]int{true: 2100, false: 1120}[mode == "narrow"]))
 		f, err := os.Create(filepath.Join(out, fmt.Sprintf("tiers-%s.png", mode)))
 		if err != nil {
 			t.Fatal(err)

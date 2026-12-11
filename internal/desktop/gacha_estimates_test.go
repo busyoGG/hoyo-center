@@ -47,7 +47,7 @@ func TestStarRailEstimatePreview(t *testing.T) {
 			a.theme.Mode = "dark"
 		}
 		g := &accountGameUI{}
-		tt := ui.NewTester(func(c *ui.Context) { unifiedGachaView(a, c, g, snap, "hkrpg") }, w, 1900)
+		tt := ui.NewTester(func() { unifiedGachaView(a, g, snap, "hkrpg") }, float32(w), 1900)
 		texts := strings.Join(tt.Texts(), "\n")
 		for _, want := range []string{"ID 推算", "推定版本", "约 2026-12-06 12 时", "版本未确认"} {
 			if !strings.Contains(texts, want) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/apppaths"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,21 +51,21 @@ func unifiedGachaFixture(code string) *account.Snapshot {
 		return &account.Snapshot{Kind: account.ZZZStatistics, Index: account.Object{"total_gacha_count": 386, "total_s_count": 7, "type_stats": []any{account.Object{"gacha_type": 2, "total_count": 230, "s_count": 4, "up_count": 3, "avr_up_count": "76.7", "next_s_cur_times": 20}}}, Pools: []account.Object{{"gacha_type": 2, "version": "3.4", "gacha_state": 1, "next_s_cur_times": 20, "cur_records": rows, "cur_item_list": items}}}
 	}
 }
-func unifiedGachaView(a *App, c *ui.Context, g *accountGameUI, snap *account.Snapshot, code string) {
-	a.colors(c)
-	ui.Column(c).Fill().Padding(26).Gap(14).Background(c.Theme().Background).Children(func() {
-		ui.Text(c, "界面演示 · 官方角色图标 · 抽数和统计均为演示数据").FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+func unifiedGachaView(a *App, g *accountGameUI, snap *account.Snapshot, code string) {
+	a.colors()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(26), s.Gap(14), s.Background(s.Palette.Background)).Children(func() {
+		ui.Text("界面演示 · 官方角色图标 · 抽数和统计均为演示数据").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		names := map[string]string{"hk4e": "原神 · 祈愿记录", "hkrpg": "星穹铁道 · 跃迁统计", "nap": "绝区零 · 调频统计"}
-		ui.Text(c, names[code]).FontSize(25).Bold()
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).FillWidth().Gap(14).Children(func() {
+		ui.Text(names[code]).Style(s.FontSize(25), s.FontWeight(s.Bold))
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 				switch code {
 				case "hk4e":
-					a.renderAccountGenshin(c, g, snap)
+					a.renderAccountGenshin(g, snap)
 				case "hkrpg":
-					a.renderAccountStar(c, g, snap)
+					a.renderAccountStar(g, snap)
 				case "nap":
-					a.renderAccountZZZ(c, g, snap)
+					a.renderAccountZZZ(g, snap)
 				}
 			})
 		})
@@ -76,7 +77,7 @@ func TestUnifiedGachaLayout(t *testing.T) {
 			a := &App{}
 			g := &accountGameUI{}
 			snap := unifiedGachaFixture(code)
-			tt := ui.NewTester(func(c *ui.Context) { unifiedGachaView(a, c, g, snap, code) }, width, 1600)
+			tt := ui.NewTester(func() { unifiedGachaView(a, g, snap, code) }, float32(width), 1600)
 			if !tt.HasText("当前进度") {
 				t.Fatal(code, "missing shared progress")
 			}
@@ -180,7 +181,7 @@ func TestUnifiedGachaPreview(t *testing.T) {
 				width = 440
 			}
 			g := &accountGameUI{}
-			tt := ui.NewTester(func(c *ui.Context) { unifiedGachaView(a, c, g, snap, code) }, width, 1600)
+			tt := ui.NewTester(func() { unifiedGachaView(a, g, snap, code) }, float32(width), 1600)
 			f, err := os.Create(filepath.Join(out, code+"-"+mode+".png"))
 			if err != nil {
 				t.Fatal(err)
@@ -202,7 +203,7 @@ func TestGachaCardCountsAndRecordColors(t *testing.T) {
 		t.Fatal("missing counts must not become zero")
 	}
 	for _, dark := range []bool{true, false} {
-		seen := map[ui.Color]bool{}
+		seen := map[s.Color]bool{}
 		for _, n := range []int{18, 42, 76, 84} {
 			color := gachaRecordBackground(n, true, dark)
 			if seen[color] {
