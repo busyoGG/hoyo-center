@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/busyoGG/hoyo-center/internal/account"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,14 +24,14 @@ func TestCharacterCardsResponsiveGrid(t *testing.T) {
 			}
 			s.game(code).profile.cache["characters"] = &account.Chronicle{Characters: chars}
 			var bounds ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
-					ui.Text(c, "演示数据 · 非真实账号角色").FontSize(12)
-					ui.Column(c).FillWidth().Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r }).Children(func() { a.renderCharacters(c, code) })
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12)).Children(func() {
+					ui.Text("演示数据 · 非真实账号角色").Style(style.FontSize(12))
+					ui.Column().Style(style.Width(style.Fill)).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r }).Children(func() { a.renderCharacters(code) })
 				})
 			}, 1000, 1400)
 			for _, width := range []int{1000, 620, 420, 1480, 1000} {
-				tt.SetSize(width, 1400)
+				tt.Resize(float32(width), 1400)
 				tt.Frame()
 				columns := characterGridColumns(bounds.W)
 				var firstY, lastRight, cardWidth float32
@@ -41,7 +42,7 @@ func TestCharacterCardsResponsiveGrid(t *testing.T) {
 					}
 					expectedWidth := (bounds.W - float32(columns-1)*characterCardGap) / float32(columns)
 					if math.Abs(float64(box.W-expectedWidth)) > 1 {
-						t.Fatalf("window=%d columns=%d card width=%v want=%v", width, columns, box.W, expectedWidth)
+						t.Fatalf("window=%.0f columns=%d card width=%v want=%v", float32(width), columns, box.W, expectedWidth)
 					}
 					if i == 0 {
 						firstY = box.Y
@@ -66,7 +67,7 @@ func TestCharacterCardsResponsiveGrid(t *testing.T) {
 				if math.Abs(float64(lastRight-(bounds.X+bounds.W))) > 1 {
 					t.Fatal("unused right edge", lastRight, bounds)
 				}
-				if tt.FramePending() {
+				if tt.Stats().Frames == 0 {
 					t.Fatal("grid never settled")
 				}
 				if out := os.Getenv("HOYO_CHARACTER_GRID_PREVIEW"); out != "" && code == "hkrpg" {

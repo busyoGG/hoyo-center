@@ -14,6 +14,7 @@ import (
 	"github.com/busyoGG/hoyo-center/internal/account"
 	"github.com/busyoGG/hoyo-center/internal/launch"
 	"github.com/busyoGG/hoyo-center/internal/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -114,7 +115,9 @@ func TestProfileUIRoutingMissingAndGate(t *testing.T) {
 	WireFeatures(a)
 	demoProfileData(a, s, r, "hkrpg")
 	v := &s.game("hkrpg").profile
-	tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Gap(10).Children(func() { a.renderOverview(c, "hkrpg") }) }, 800, 800)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10)).Children(func() { a.renderOverview("hkrpg") })
+	}, 800, 800)
 	if !tt.HasText("活跃天数") || tt.HasText("战利品开启") {
 		t.Fatal(tt.Texts())
 	}
@@ -130,11 +133,15 @@ func TestProfileUIRoutingMissingAndGate(t *testing.T) {
 	if !s.profile || !s.show || s.chronicle {
 		t.Fatal("entry route")
 	}
-	tt = ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Gap(10).Children(func() { a.renderCharacters(c, "hkrpg") }) }, 850, 950)
+	tt = ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10)).Children(func() { a.renderCharacters("hkrpg") })
+	}, 850, 950)
 	if !tt.HasText("三月七") || !tt.HasText("希儿") {
 		t.Fatal(tt.Texts())
 	}
-	v.selected = "1001"
+	if err := tt.Click("查看角色 ›"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if !tt.HasText("光锥") || !tt.HasText("遗器") || !tt.HasText("记忆中的模样") {
 		t.Fatal(tt.Texts())
@@ -146,13 +153,22 @@ func TestProfileUIRoutingMissingAndGate(t *testing.T) {
 		t.Fatal("back")
 	}
 	v.cache["characters"] = &account.Chronicle{}
+	if v.revision != nil {
+		v.revision.Set(v.revision.Peek() + 1)
+	}
 	tt.Frame()
 	if !tt.HasText("官方返回的角色列表为空。") {
 		t.Fatal("empty state")
 	}
 	v.cache["characters"] = nil
+	if v.revision != nil {
+		v.revision.Set(v.revision.Peek() + 1)
+	}
 	v.verificationKey = "characters"
 	v.verification = &account.VerificationRequired{APIError: &account.APIError{Code: 1034}}
+	if v.revision != nil {
+		v.revision.Set(v.revision.Peek() + 1)
+	}
 	tt.Frame()
 	if !tt.HasText("完成官方验证") {
 		t.Fatal("missing gate")
@@ -258,18 +274,18 @@ func TestProfilePreviews(t *testing.T) {
 		for _, width := range []int{1200, 720} {
 			s.show = false
 			// Badge is inside the rendered preview so synthetic stats cannot be mistaken for live data.
-			view := func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() {
-					ui.Text(c, "演示数据 · 非真实账号概览/装备").FontSize(12).Padding(6).TextColor(ui.Hex("#e8be7c"))
-					a.View(c)
+			view := func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					ui.Text("演示数据 · 非真实账号概览/装备").Style(style.FontSize(12), style.Padding(6), style.TextColor(style.Hex("#e8be7c")))
+					a.View()
 				})
 			}
-			save(code+"-overview-"+map[int]string{1200: "wide", 720: "narrow"}[width], ui.NewTester(view, width, 1400))
+			save(code+"-overview-"+map[int]string{1200: "wide", 720: "narrow"}[width], ui.NewTester(view, float32(width), 1400))
 			a.openCharacters(code)
 			s.game(code).profile.selected = ""
-			save(code+"-list-"+map[int]string{1200: "wide", 720: "narrow"}[width], ui.NewTester(view, width, 1100))
+			save(code+"-list-"+map[int]string{1200: "wide", 720: "narrow"}[width], ui.NewTester(view, float32(width), 1100))
 			s.game(code).profile.selected = "1001"
-			save(code+"-detail-"+map[int]string{1200: "wide", 720: "narrow"}[width], ui.NewTester(view, width, 1400))
+			save(code+"-detail-"+map[int]string{1200: "wide", 720: "narrow"}[width], ui.NewTester(view, float32(width), 1400))
 		}
 	}
 }

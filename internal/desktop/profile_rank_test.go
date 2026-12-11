@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"testing"
 )
@@ -10,7 +11,9 @@ func TestCharacterRankLayout(t *testing.T) {
 		a, s, r := profileTestApp(t, code)
 		demoProfileData(a, s, r, code)
 		a.openCharacters(code)
-		tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Gap(12).Children(func() { a.renderCharacters(c, code) }) }, 850, 1100)
+		tt := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(12)).Children(func() { a.renderCharacters(code) })
+		}, 850, 1100)
 		badge, ok := tt.Find(characterRankLabel(code) + " 1")
 		if !ok {
 			t.Fatal(tt.Texts())
@@ -27,8 +30,9 @@ func TestCharacterRankLayout(t *testing.T) {
 		if !ok || icon.X >= name.X {
 			t.Fatal("portrait must be left of character text", icon, name)
 		}
-		s.game(code).profile.selected = "1001"
-		tt.Frame()
+		if err := tt.Click(characterViewLabel(code)); err != nil {
+			t.Fatal(err)
+		}
 		badge, ok = tt.Find(characterRankLabel(code) + " 1")
 		if !ok {
 			t.Fatal(tt.Texts())
